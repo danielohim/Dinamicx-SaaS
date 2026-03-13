@@ -1,0 +1,25 @@
+# 🚀 Dinamicx - SaaS de Gestión de Archivos
+
+**Dinamicx** es una plataforma de almacenamiento en la nube diseñada para ofrecer una gestión documental inteligente, segura y altamente visual. Este proyecto forma parte de mi camino hacia la certificación **CAPM**, aplicando metodologías de gestión profesional en el desarrollo de software.
+
+## 🛠️ Stack Tecnológico
+- **Frontend:** HTML5, CSS3 (Variables y Flexbox), JavaScript ES6+.
+- **Backend:** Firebase (Authentication & Cloud Firestore).
+- **Seguridad:** Reglas de seguridad personalizadas para el aislamiento de datos por usuario (UID).
+- **Iconografía:** Tabler Icons.
+
+## 📌 Características Principales
+- **Autenticación:** Sistema de acceso seguro para usuarios.
+- **Dashboard Dinámico:** Interfaz que reacciona en tiempo real a la base de datos.
+- **Seguridad Robusta:** Los datos están blindados; cada usuario solo accede a su propia información.
+- **Organización Inteligente:** Visualización de metadatos (nombre, peso, fecha).
+
+## 📈 Estado del Proyecto
+Actualmente en fase de **MVP (Producto Mínimo Viable)**. 
+- [x] Maquetación de Dashboard.
+- [x] Conexión con Firebase.
+- [x] Blindaje de reglas de seguridad en Firestore.
+- [ ] Integración con Firebase Storage (Subida de archivos físicos).
+
+---
+*Desarrollado por [Eleazar Daniel Robles] - Enfoque en Gestión de Proyectos (CAPM).*
