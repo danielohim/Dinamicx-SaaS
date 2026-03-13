@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dinamicx - Almacenamiento Seguro</title>
+    <link rel="stylesheet" href="css/landing.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="logo">Dinamicx</div>
+        <div class="nav-links">
+            <a href="#features">Características</a>
+            <a href="#pricing">Precios</a>
+            <button class="btn-login" id="openLogin">Iniciar Sesión</button>
+            <button class="btn-cta" id="createAccountBtn">Crear Cuenta Gratis</button>
+        </div>
+    </nav>
+
+    <header class="hero">
+        <div class="hero-content">
+            <h1>Tu nube personal,<br><span class="highlight">más segura que nunca.</span></h1>
+            <p>Obtén <strong>10GB de almacenamiento gratuito</strong> con cifrado de extremo a extremo. Renta el espacio que necesites, sin contratos complicados.</p>
+            <div class="hero-btns">
+                <button class="btn-cta-large" id="openRegisterHero">Empieza ahora (10GB Gratis)</button>
+                <button class="btn-secondary">Ver Planes Pro</button>
+            </div>
+        </div>
+        <div class="hero-image">☁️</div>
+    </header>
+
+    <div id="authModal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <span class="close-modal">&times;</span>
+            
+            <h2 id="modalTitle">Iniciar Sesión</h2>
+            
+            <form id="loginForm">
+                <div id="nameField" style="display: none; margin-bottom: 15px;">
+                    <input type="text" id="userName" placeholder="Nombre completo" style="width: 100%; padding: 10px; border-radius: 5px; border: 1px solid #ddd;">
+                </div>
+                
+                <div style="margin-bottom: 15px;">
+                    <input type="email" id="emailInput" placeholder="Correo electrónico" required style="width: 100%; padding: 10px; border-radius: 5px; border: 1px solid #ddd;">
+                </div>
+
+                <div style="margin-bottom: 15px;">
+                    <input type="password" id="passwordInput" placeholder="Contraseña" required style="width: 100%; padding: 10px; border-radius: 5px; border: 1px solid #ddd;">
+                </div>
+                
+                <button type="submit" id="submitBtn" class="btn-cta" style="width: 100%; padding: 12px; cursor: pointer;">Entrar</button>
+            </form>
+
+           <p id="toggleText" style="margin-top: 15px; text-align: center; font-size: 0.9em;">
+                ¿No tienes cuenta? <a href="#" id="toggleAuth" style="color: #007bff; text-decoration: none; font-weight: 600;">Regístrate gratis</a>
+            </p>
+        </div>
+    </div>
+
+    <script type="module" src="main.js"></script>
+</body>
+</html>

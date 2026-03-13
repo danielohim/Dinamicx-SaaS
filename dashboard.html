@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dinamicx - Mi Panel</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+    <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+
+    <div class="dashboard-container">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h2>Dinamicx</h2>
+            </div>
+            <nav class="sidebar-nav">
+                <div class="nav-item active" id="btnTodos">
+                    <i class="ti ti-folder"></i> <span>Mis Archivos</span>
+                </div>
+                <div class="nav-item" id="btnRecientes">
+                    <i class="ti ti-clock"></i> <span>Recientes</span>
+                </div>
+                <div class="nav-item" id="btnCompartidos">
+                    <i class="ti ti-users"></i> <span>Compartidos</span>
+                </div>
+            </nav>
+            <div class="sidebar-footer">
+                <a href="index.html" class="back-link">
+                    <i class="ti ti-arrow-left"></i> <span>Volver</span>
+                </a>
+                <button id="logoutBtn" class="logout-btn">
+                    <i class="ti ti-logout"></i> Cerrar Sesión
+                </button>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <header class="header-section">
+                <h1 id="welcomeMessage">¡Hola, Daniel!</h1>
+                <p>Gestiona tus documentos y archivos de forma segura.</p>
+            </header>
+
+            <div class="search-container">
+                <div class="search-box">
+                    <i class="ti ti-search"></i>
+                    <input type="text" id="searchInput" placeholder="Buscar archivos por nombre...">
+                </div>
+            </div>
+
+            <div class="upload-section">
+                <div class="upload-card">
+                    <label for="fileUpload" class="btn-primary">
+                        <i class="ti ti-plus"></i> Subir Nuevo Archivo
+                    </label>
+                    <input type="file" id="fileUpload" style="display: none;">
+                    <p id="fileNameDisplay" class="status-msg"></p>
+                </div>
+            </div>
+            
+            <div id="fileContainer" class="files-grid">
+                </div>
+
+            <div class="storage-container">
+                <div class="storage-card">
+                    <div class="storage-header">
+                        <h3>Tu Almacenamiento</h3>
+                        <p>Plan: <strong>Gratis (10GB)</strong></p>
+                    </div>
+                    <div class="progress-bar">
+                        <div id="progressFill" class="progress-fill"></div>
+                    </div>
+                    <span id="storageText" class="storage-detail">0.00MB de 10GB usados</span>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script type="module" src="dashboard.js"></script>
+</body>
+</html>
