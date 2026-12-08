@@ -37,7 +37,7 @@
 
         <main class="main-content">
             <header class="header-section">
-                <h1 id="welcomeMessage">¡Hola, Daniel!</h1>
+                <h1 id="welcomeMessage">¡Hola!</h1>
                 <p>Gestiona tus documentos y archivos de forma segura.</p>
             </header>
 
@@ -49,11 +49,18 @@
             </div>
 
             <div class="upload-section">
-                <div class="upload-card">
+                <div class="upload-card" id="dropZone">
                     <label for="fileUpload" class="btn-primary">
-                        <i class="ti ti-plus"></i> Subir Nuevo Archivo
+                        <i class="ti ti-cloud-upload"></i> Subir Nuevo Archivo
                     </label>
                     <input type="file" id="fileUpload" style="display: none;">
+                    <p class="upload-hint">o arrastra y suelta tu archivo aquí</p>
+                    <div id="uploadProgressContainer" class="upload-progress-container" style="display: none;">
+                        <div class="upload-progress-bar">
+                            <div id="uploadProgressFill" class="upload-progress-fill"></div>
+                        </div>
+                        <span id="uploadPercent" class="upload-percent">0%</span>
+                    </div>
                     <p id="fileNameDisplay" class="status-msg"></p>
                 </div>
             </div>

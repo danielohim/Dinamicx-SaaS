@@ -4,8 +4,8 @@
 
 ## 🛠️ Stack Tecnológico
 - **Frontend:** HTML5, CSS3 (Variables y Flexbox), JavaScript ES6+.
-- **Backend:** Firebase (Authentication & Cloud Firestore).
-- **Seguridad:** Reglas de seguridad personalizadas para el aislamiento de datos por usuario (UID).
+- **Backend:** Firebase (Authentication, Cloud Firestore & Cloud Storage).
+- **Seguridad:** Reglas de seguridad personalizadas para el aislamiento de datos y archivos por usuario (UID).
 - **Iconografía:** Tabler Icons.
 
 ## 📌 Características Principales
@@ -19,7 +19,8 @@ Actualmente en fase de **MVP (Producto Mínimo Viable)**.
 - [x] Maquetación de Dashboard.
 - [x] Conexión con Firebase.
 - [x] Blindaje de reglas de seguridad en Firestore.
-- [ ] Integración con Firebase Storage (Subida de archivos físicos).
+- [x] Integración con Firebase Storage (Subida, descarga y eliminación física de archivos).
+- [ ] Enlaces públicos de compartición (`download.html`) y sección de Compartidos.
 
 ---
 *Desarrollado por [Eleazar Daniel Robles] - Enfoque en Gestión de Proyectos (CAPM).*
