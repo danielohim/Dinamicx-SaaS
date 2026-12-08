@@ -1,0 +1,43 @@
+rules_version = '2';
+
+// Reglas de seguridad de Cloud Firestore para Dinamicx
+// Copia y pega estas reglas en Firebase Console -> Firestore Database -> Rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Perfil de usuario: solo lectura y escritura por su propietario
+    match /usuarios/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Metadatos de archivos: propietario con control total; colaboradores con lectura
+    match /archivos/{archivoId} {
+      allow create: if request.auth != null
+                    && request.resource.data.userId == request.auth.uid;
+
+      allow read: if request.auth != null && (
+        resource.data.userId == request.auth.uid ||
+        (
+          resource.data.sharedWith is list &&
+          request.auth.token.email != null &&
+          request.auth.token.email in resource.data.sharedWith
+        )
+      );
+
+      allow update, delete: if request.auth != null
+                            && resource.data.userId == request.auth.uid;
+    }
+
+    // Enlaces públicos (estilo Mega): lectura puntual por ID exacto, sin listar colección
+    match /enlacesPublicos/{shareId} {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if request.auth != null
+                    && request.resource.data.ownerId == request.auth.uid;
+
+      allow update, delete: if request.auth != null
+                            && resource.data.ownerId == request.auth.uid;
+    }
+  }
+}

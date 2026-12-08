@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const loginForm = document.getElementById('loginForm');
     const closeBtn = document.querySelector('.close-modal');
     const toggleAuth = document.getElementById('toggleAuth');
+    const authErrorBox = document.getElementById('authErrorBox');
 
     const openLoginBtn = document.getElementById('openLogin');
     const createAccountBtn = document.getElementById('createAccountBtn');
@@ -17,8 +18,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let isRegisterMode = false;
 
+    const mostrarErrorAuth = (mensaje) => {
+        if (!authErrorBox) return;
+        authErrorBox.textContent = mensaje;
+        authErrorBox.style.display = 'block';
+    };
+
+    const limpiarErrorAuth = () => {
+        if (!authErrorBox) return;
+        authErrorBox.textContent = '';
+        authErrorBox.style.display = 'none';
+    };
+
     const setAuthMode = (register) => {
         isRegisterMode = register;
+        limpiarErrorAuth();
         if (isRegisterMode) {
             modalTitle.innerText = "Crear Cuenta";
             nameField.style.display = "block";
@@ -35,14 +49,25 @@ document.addEventListener('DOMContentLoaded', () => {
         authModal.style.display = 'flex';
     };
 
+    const closeModal = () => {
+        authModal.style.display = 'none';
+        limpiarErrorAuth();
+    };
+
     if (openLoginBtn) openLoginBtn.onclick = () => openModal(false);
     if (createAccountBtn) createAccountBtn.onclick = () => openModal(true);
     if (openRegisterHero) openRegisterHero.onclick = () => openModal(true);
-    if (closeBtn) closeBtn.onclick = () => authModal.style.display = 'none';
+    if (closeBtn) closeBtn.onclick = closeModal;
 
-    window.onclick = (e) => {
-        if (e.target == authModal) authModal.style.display = 'none';
-    };
+    window.addEventListener('click', (e) => {
+        if (e.target === authModal) closeModal();
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && authModal.style.display === 'flex') {
+            closeModal();
+        }
+    });
 
     if (toggleAuth) {
         toggleAuth.onclick = (e) => {
@@ -54,23 +79,20 @@ document.addEventListener('DOMContentLoaded', () => {
     if (loginForm) {
         loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            
-            // 1. Estado visual de carga
+            limpiarErrorAuth();
+
             submitBtn.disabled = true;
             submitBtn.innerText = "Procesando...";
-            
-            const email = document.getElementById('emailInput').value;
+
+            const email = document.getElementById('emailInput').value.trim();
             const password = document.getElementById('passwordInput').value;
-            const name = document.getElementById('userName').value;
+            const name = document.getElementById('userName').value.trim();
 
             try {
                 if (isRegisterMode) {
-                    // --- PASO 1: CREAR USUARIO EN AUTH ---
                     const userCredential = await createUserWithEmailAndPassword(auth, email, password);
                     const user = userCredential.user;
 
-                    // --- PASO 2: GUARDAR EN FIRESTORE ---
-                    // IMPORTANTE: Si las reglas de Firestore están mal, esto fallará y detendrá el código.
                     try {
                         await setDoc(doc(db, "usuarios", user.uid), {
                             nombre: name,
@@ -80,35 +102,29 @@ document.addEventListener('DOMContentLoaded', () => {
                         });
                     } catch (firestoreError) {
                         console.error("Error guardando en Firestore:", firestoreError);
-                        // Aunque falle Firestore, permitimos que pase al dashboard para no bloquear al usuario
                     }
                 } else {
-                    // --- LOGIN ---
                     await signInWithEmailAndPassword(auth, email, password);
                 }
 
-                // --- PASO 3: REDIRECCIÓN FORZADA ---
                 submitBtn.innerText = "¡Éxito! Redirigiendo...";
-                console.log("Todo correcto, redirigiendo a dashboard...");
-                
-                // Usamos location.replace para asegurar que no pueda volver atrás al login
                 window.location.replace('dashboard.html');
-
             } catch (error) {
                 console.error("Error completo de Firebase:", error);
-                
-                // Restaurar botón
+
                 submitBtn.disabled = false;
                 submitBtn.innerText = isRegisterMode ? "Registrarse" : "Entrar";
 
-                // Alertas de error
-                if (error.code === 'auth/email-already-in-use') {
-                    alert("Este correo ya está registrado. Intenta iniciar sesión.");
-                } else if (error.code === 'auth/weak-password') {
-                    alert("La contraseña debe tener al menos 6 caracteres.");
-                } else {
-                    alert("Error: " + error.message);
-                }
+                const mensajes = {
+                    'auth/email-already-in-use': 'Este correo ya está registrado. Intenta iniciar sesión.',
+                    'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.',
+                    'auth/invalid-email': 'El formato del correo electrónico no es válido.',
+                    'auth/invalid-credential': 'Correo o contraseña incorrectos.',
+                    'auth/wrong-password': 'Correo o contraseña incorrectos.',
+                    'auth/user-not-found': 'No existe una cuenta registrada con ese correo.'
+                };
+
+                mostrarErrorAuth(mensajes[error.code] || `Error: ${error.message}`);
             }
         });
     }

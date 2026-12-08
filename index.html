@@ -35,25 +35,27 @@
             <span class="close-modal">&times;</span>
             
             <h2 id="modalTitle">Iniciar Sesión</h2>
+
+            <div id="authErrorBox" class="auth-error-box" role="alert" style="display: none;"></div>
             
             <form id="loginForm">
-                <div id="nameField" style="display: none; margin-bottom: 15px;">
-                    <input type="text" id="userName" placeholder="Nombre completo" style="width: 100%; padding: 10px; border-radius: 5px; border: 1px solid #ddd;">
+                <div id="nameField" class="form-field" style="display: none;">
+                    <input type="text" id="userName" placeholder="Nombre completo">
                 </div>
                 
-                <div style="margin-bottom: 15px;">
-                    <input type="email" id="emailInput" placeholder="Correo electrónico" required style="width: 100%; padding: 10px; border-radius: 5px; border: 1px solid #ddd;">
+                <div class="form-field">
+                    <input type="email" id="emailInput" placeholder="Correo electrónico" required>
                 </div>
 
-                <div style="margin-bottom: 15px;">
-                    <input type="password" id="passwordInput" placeholder="Contraseña" required style="width: 100%; padding: 10px; border-radius: 5px; border: 1px solid #ddd;">
+                <div class="form-field">
+                    <input type="password" id="passwordInput" placeholder="Contraseña" required>
                 </div>
                 
-                <button type="submit" id="submitBtn" class="btn-cta" style="width: 100%; padding: 12px; cursor: pointer;">Entrar</button>
+                <button type="submit" id="submitBtn" class="btn-cta">Entrar</button>
             </form>
 
-           <p id="toggleText" style="margin-top: 15px; text-align: center; font-size: 0.9em;">
-                ¿No tienes cuenta? <a href="#" id="toggleAuth" style="color: #007bff; text-decoration: none; font-weight: 600;">Regístrate gratis</a>
+           <p id="toggleText" class="auth-toggle-text">
+                ¿No tienes cuenta? <a href="#" id="toggleAuth">Regístrate gratis</a>
             </p>
         </div>
     </div>

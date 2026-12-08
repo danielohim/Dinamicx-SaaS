@@ -83,6 +83,104 @@
         </main>
     </div>
 
+    <!-- Overlay global para Drag & Drop -->
+    <div id="globalDropOverlay" class="global-drop-overlay" aria-hidden="true">
+        <div class="global-drop-box">
+            <i class="ti ti-cloud-upload"></i>
+            <h3>Suelta tu archivo para subirlo</h3>
+            <p>Se guardará de forma segura en tu nube Dinamicx</p>
+        </div>
+    </div>
+
+    <!-- Modal de Confirmación de Eliminación -->
+    <div id="confirmModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <div class="modal-card modal-confirm">
+            <div class="modal-confirm-icon">
+                <i class="ti ti-trash"></i>
+            </div>
+            <h3 id="confirmTitle">¿Eliminar archivo?</h3>
+            <p class="modal-confirm-desc">
+                Estás a punto de eliminar <strong id="confirmFileName"></strong> de forma permanente. Esta acción no se puede deshacer.
+            </p>
+            <div class="modal-actions">
+                <button type="button" id="cancelDeleteBtn" class="btn-ghost">Cancelar</button>
+                <button type="button" id="confirmDeleteBtn" class="btn-danger">Eliminar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Vista Previa Rápida -->
+    <div id="previewModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+        <div class="modal-card modal-preview">
+            <div class="modal-preview-header">
+                <div class="modal-preview-title-wrap">
+                    <h3 id="previewTitle">Vista previa</h3>
+                    <span id="previewMeta" class="modal-preview-meta"></span>
+                </div>
+                <div class="modal-preview-controls">
+                    <a id="previewDownloadBtn" class="btn-primary btn-sm" href="#" target="_blank" rel="noopener noreferrer">
+                        <i class="ti ti-download"></i> Descargar
+                    </a>
+                    <button type="button" id="closePreviewBtn" class="modal-close-btn" aria-label="Cerrar vista previa">
+                        <i class="ti ti-x"></i>
+                    </button>
+                </div>
+            </div>
+            <div id="previewBody" class="modal-preview-body"></div>
+        </div>
+    </div>
+
+    <!-- Modal de Compartir Archivo -->
+    <div id="shareModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+        <div class="modal-card modal-share">
+            <div class="modal-preview-header">
+                <div class="modal-preview-title-wrap">
+                    <h3 id="shareTitle">Compartir archivo</h3>
+                    <span id="shareFileName" class="modal-preview-meta"></span>
+                </div>
+                <button type="button" id="closeShareBtn" class="modal-close-btn" aria-label="Cerrar compartir">
+                    <i class="ti ti-x"></i>
+                </button>
+            </div>
+
+            <div class="modal-share-body">
+                <section class="share-section">
+                    <div class="share-section-header">
+                        <div>
+                            <h4><i class="ti ti-world"></i> Enlace público</h4>
+                            <p>Cualquier persona con el enlace podrá ver y descargar este archivo.</p>
+                        </div>
+                        <button type="button" id="togglePublicLinkBtn" class="btn-outline-primary">
+                            Activar enlace
+                        </button>
+                    </div>
+
+                    <div id="publicLinkBox" class="public-link-box" style="display: none;">
+                        <input type="text" id="publicLinkInput" readonly aria-label="Enlace público del archivo">
+                        <button type="button" id="copyPublicLinkBtn" class="btn-primary btn-sm">
+                            <i class="ti ti-copy"></i> Copiar
+                        </button>
+                    </div>
+                </section>
+
+                <hr class="share-divider">
+
+                <section class="share-section">
+                    <h4><i class="ti ti-users"></i> Compartir con usuarios</h4>
+                    <p>Agrega el correo de otro usuario de Dinamicx para darle acceso en su sección "Compartidos".</p>
+                    <form id="shareEmailForm" class="share-email-form">
+                        <input type="email" id="shareEmailInput" placeholder="correo@ejemplo.com" required>
+                        <button type="submit" id="addShareEmailBtn" class="btn-primary btn-sm">Invitar</button>
+                    </form>
+                    <div id="sharedUsersList" class="shared-users-list"></div>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenedor de Notificaciones Toast -->
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
     <script type="module" src="dashboard.js"></script>
 </body>
 </html>

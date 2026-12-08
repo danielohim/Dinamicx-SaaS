@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dinamicx - Descarga Compartida</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/download.css">
+</head>
+<body>
+    <nav class="public-nav">
+        <a href="index.html" class="brand">Dinamicx</a>
+        <a href="index.html" class="nav-cta">Obtén 10GB Gratis</a>
+    </nav>
+
+    <main class="download-wrapper">
+        <div class="download-card">
+            <!-- Estado de carga -->
+            <div id="loadingState" class="state-box">
+                <div class="spinner"></div>
+                <p class="file-meta">Buscando archivo compartido...</p>
+            </div>
+
+            <!-- Estado válido -->
+            <div id="fileState" class="state-box" style="display: none;">
+                <div class="file-hero-icon">
+                    <i id="fileIcon" class="ti ti-file"></i>
+                </div>
+                <h1 id="fileName" class="file-title"></h1>
+                <p id="fileMeta" class="file-meta"></p>
+                <span id="fileOwner" class="file-owner"></span>
+
+                <div id="publicPreviewBox" class="public-preview" style="display: none;"></div>
+
+                <a id="downloadActionBtn" class="btn-download-big" href="#" target="_blank" rel="noopener noreferrer">
+                    <i class="ti ti-download"></i> Descargar Archivo
+                </a>
+                <p class="security-note">
+                    <i class="ti ti-shield-check"></i> Archivo alojado de forma segura en Dinamicx
+                </p>
+            </div>
+
+            <!-- Estado de error o enlace revocado -->
+            <div id="errorState" class="state-box" style="display: none;">
+                <div class="file-hero-icon error-icon">
+                    <i class="ti ti-link-off"></i>
+                </div>
+                <h1 class="file-title">Enlace no disponible</h1>
+                <p id="errorDesc" class="file-meta">
+                    Este enlace no existe, ha expirado o fue desactivado por su propietario.
+                </p>
+                <a href="index.html" class="btn-download-big">
+                    <i class="ti ti-home"></i> Ir a Dinamicx
+                </a>
+            </div>
+        </div>
+    </main>
+
+    <script type="module" src="download.js"></script>
+</body>
+</html>

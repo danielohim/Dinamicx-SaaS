@@ -20,7 +20,9 @@ Actualmente en fase de **MVP (Producto Mínimo Viable)**.
 - [x] Conexión con Firebase.
 - [x] Blindaje de reglas de seguridad en Firestore.
 - [x] Integración con Firebase Storage (Subida, descarga y eliminación física de archivos).
-- [ ] Enlaces públicos de compartición (`download.html`) y sección de Compartidos.
+- [x] UX Premium (Drag & Drop global, modales personalizados, toasts y vista previa rápida).
+- [x] Enlaces públicos de compartición (`download.html`) y sección de Compartidos.
+- [x] Control de cuota (10 GB) y archivos de reglas de seguridad (`firestore.rules` y `storage.rules`).
 
 ---
 *Desarrollado por [Eleazar Daniel Robles] - Enfoque en Gestión de Proyectos (CAPM).*
