@@ -1,4 +1,9 @@
-import { auth, db, storage } from './firebase-config.js';
+import { auth, db } from './firebase-config.js';
+import {
+    subirArchivoSupabase,
+    eliminarArchivoSupabase,
+    isSupabaseConfigured
+} from './supabase-config.js';
 import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-auth.js";
 import {
     doc,
@@ -14,7 +19,6 @@ import {
     arrayUnion,
     arrayRemove
 } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js";
-import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-storage.js";
 
 const get = (id) => document.getElementById(id);
 
@@ -623,7 +627,7 @@ const aplicarFiltros = () => {
     render(filtrados, false);
 };
 
-// 7. Eliminación física en Firebase Storage + enlace público + metadatos en Firestore
+// 7. Eliminación física en Supabase Storage + enlace público + metadatos en Firestore
 const ejecutarEliminacionArchivo = async (docData) => {
     const confirmBtn = get('confirmDeleteBtn');
     const cancelBtn = get('cancelDeleteBtn');
@@ -635,14 +639,7 @@ const ejecutarEliminacionArchivo = async (docData) => {
 
     try {
         if (docData.storagePath) {
-            const fileRef = ref(storage, docData.storagePath);
-            try {
-                await deleteObject(fileRef);
-            } catch (storageError) {
-                if (storageError.code !== 'storage/object-not-found') {
-                    throw storageError;
-                }
-            }
+            await eliminarArchivoSupabase(docData.storagePath);
         }
 
         if (docData.shareId) {
@@ -657,7 +654,7 @@ const ejecutarEliminacionArchivo = async (docData) => {
     } catch (error) {
         console.error("Error al eliminar archivo:", error);
         cerrarModalConfirmacion();
-        mostrarToast("No se pudo eliminar el archivo. Revisa tus permisos o conexión.", 'error');
+        mostrarToast("No se pudo eliminar el archivo. Revisa tu configuración de Supabase o conexión.", 'error');
     }
 };
 
@@ -692,22 +689,31 @@ get('searchInput')?.addEventListener('input', () => {
     aplicarFiltros();
 });
 
-// 10. Subida real a Firebase Storage con progreso y control de cuota (10GB)
-const subirArchivo = (file) => {
+// 10. Subida real a Supabase Storage con progreso y control de cuota
+const subirArchivo = async (file) => {
     if (!file || !auth.currentUser) return;
+
+    if (!isSupabaseConfigured()) {
+        const msg = "Configura tu SUPABASE_URL y SUPABASE_ANON_KEY en supabase-config.js antes de subir archivos.";
+        mostrarEstado(msg, 'error', 5000);
+        mostrarToast(msg, 'error', 5000);
+        return;
+    }
 
     const totalUsado = archivosData.reduce((acc, item) => acc + (item.size || 0), 0);
     if (totalUsado + file.size > MAX_STORAGE_BYTES) {
-        const msg = "Has superado el límite de 10 GB de tu plan gratuito.";
+        const msg = "Has superado el límite de almacenamiento de tu plan.";
         mostrarEstado(msg, 'error', 4500);
         mostrarToast(msg, 'error');
         return;
     }
 
     const user = auth.currentUser;
-    const safeName = file.name.replace(/[/\\]/g, '_');
-    const storagePath = `usuarios/${user.uid}/archivos/${Date.now()}_${safeName}`;
-    const storageRef = ref(storage, storagePath);
+    const safeName = file.name
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storagePath = `usuarios/${user.uid}/${Date.now()}_${safeName}`;
 
     const progressContainer = get('uploadProgressContainer');
     const progressFill = get('uploadProgressFill');
@@ -718,57 +724,48 @@ const subirArchivo = (file) => {
     if (progressPercent) progressPercent.textContent = '0%';
     mostrarEstado(`Subiendo "${file.name}"...`, 'info');
 
-    const uploadTask = uploadBytesResumable(storageRef, file);
-
-    uploadTask.on(
-        'state_changed',
-        (snapshot) => {
-            const progreso = snapshot.totalBytes > 0
-                ? Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
-                : 0;
+    let uploadResult = null;
+    try {
+        uploadResult = await subirArchivoSupabase(file, storagePath, (progreso) => {
             if (progressFill) progressFill.style.width = `${progreso}%`;
             if (progressPercent) progressPercent.textContent = `${progreso}%`;
-        },
-        (error) => {
-            console.error("Error subiendo a Firebase Storage:", error);
-            if (progressContainer) progressContainer.style.display = 'none';
-            const msg = error.code === 'storage/unauthorized'
-                ? "Permiso denegado en Storage. Revisa las reglas de Firebase Storage."
-                : "Error al subir el archivo a la nube.";
-            mostrarEstado(msg, 'error', 5000);
-            mostrarToast(msg, 'error');
-        },
-        async () => {
-            try {
-                const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
-                await addDoc(collection(db, "archivos"), {
-                    name: file.name,
-                    size: file.size,
-                    type: file.type || 'application/octet-stream',
-                    userId: user.uid,
-                    ownerEmail: (user.email || '').toLowerCase(),
-                    date: Date.now(),
-                    storagePath,
-                    downloadUrl,
-                    isPublic: false,
-                    sharedWith: []
-                });
+        });
+    } catch (error) {
+        console.error("Error subiendo a Supabase Storage:", error);
+        if (progressContainer) progressContainer.style.display = 'none';
+        const msg = "Error al subir el archivo a Supabase Storage. Revisa las políticas del bucket.";
+        mostrarEstado(msg, 'error', 5000);
+        mostrarToast(msg, 'error');
+        return;
+    }
 
-                if (progressContainer) progressContainer.style.display = 'none';
-                mostrarEstado('', 'info');
-                mostrarToast(`¡"${file.name}" subido con éxito!`, 'success');
-            } catch (firestoreError) {
-                console.error("Error guardando metadatos en Firestore:", firestoreError);
-                try {
-                    await deleteObject(storageRef);
-                } catch (_) {}
-                if (progressContainer) progressContainer.style.display = 'none';
-                const msg = "Se subió el archivo, pero falló al guardar en la base de datos.";
-                mostrarEstado(msg, 'error', 4500);
-                mostrarToast(msg, 'error');
-            }
-        }
-    );
+    try {
+        await addDoc(collection(db, "archivos"), {
+            name: file.name,
+            size: file.size,
+            type: file.type || 'application/octet-stream',
+            userId: user.uid,
+            ownerEmail: (user.email || '').toLowerCase(),
+            date: Date.now(),
+            storagePath: uploadResult.storagePath,
+            downloadUrl: uploadResult.downloadUrl,
+            isPublic: false,
+            sharedWith: []
+        });
+
+        if (progressContainer) progressContainer.style.display = 'none';
+        mostrarEstado('', 'info');
+        mostrarToast(`¡"${file.name}" subido con éxito!`, 'success');
+    } catch (firestoreError) {
+        console.error("Error guardando metadatos en Firestore:", firestoreError);
+        try {
+            await eliminarArchivoSupabase(uploadResult.storagePath);
+        } catch (_) {}
+        if (progressContainer) progressContainer.style.display = 'none';
+        const msg = "Se subió el archivo, pero falló al guardar en Firestore.";
+        mostrarEstado(msg, 'error', 4500);
+        mostrarToast(msg, 'error');
+    }
 };
 
 get('fileUpload')?.addEventListener('change', (e) => {

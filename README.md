@@ -4,8 +4,8 @@
 
 ## 🛠️ Stack Tecnológico
 - **Frontend:** HTML5, CSS3 (Variables y Flexbox), JavaScript ES6+.
-- **Backend:** Firebase (Authentication, Cloud Firestore & Cloud Storage).
-- **Seguridad:** Reglas de seguridad personalizadas para el aislamiento de datos y archivos por usuario (UID).
+- **Backend y Almacenamiento:** Firebase (Authentication y Cloud Firestore en Plan Spark) + Supabase Storage (almacenamiento físico de archivos para el MVP).
+- **Seguridad:** Reglas de seguridad personalizadas en Firestore (`firestore.rules`) y políticas de almacenamiento en Supabase (`supabase-storage-policies.sql`).
 - **Iconografía:** Tabler Icons.
 
 ## 📌 Características Principales
@@ -19,10 +19,10 @@ Actualmente en fase de **MVP (Producto Mínimo Viable)**.
 - [x] Maquetación de Dashboard.
 - [x] Conexión con Firebase.
 - [x] Blindaje de reglas de seguridad en Firestore.
-- [x] Integración con Firebase Storage (Subida, descarga y eliminación física de archivos).
+- [x] Integración con Supabase Storage (Subida con progreso, descarga y eliminación física sin tarjeta de crédito).
 - [x] UX Premium (Drag & Drop global, modales personalizados, toasts y vista previa rápida).
 - [x] Enlaces públicos de compartición (`download.html`) y sección de Compartidos.
-- [x] Control de cuota (10 GB) y archivos de reglas de seguridad (`firestore.rules` y `storage.rules`).
+- [x] Control de cuota y archivos de reglas de seguridad (`firestore.rules` y `supabase-storage-policies.sql`).
 
 ---
 *Desarrollado por [Eleazar Daniel Robles] - Enfoque en Gestión de Proyectos (CAPM).*
