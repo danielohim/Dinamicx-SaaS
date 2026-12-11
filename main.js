@@ -57,6 +57,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (openLoginBtn) openLoginBtn.onclick = () => openModal(false);
     if (createAccountBtn) createAccountBtn.onclick = () => openModal(true);
     if (openRegisterHero) openRegisterHero.onclick = () => openModal(true);
+    document.querySelectorAll('.open-register-trigger').forEach((btn) => {
+        btn.addEventListener('click', () => openModal(true));
+    });
     if (closeBtn) closeBtn.onclick = closeModal;
 
     window.addEventListener('click', (e) => {
