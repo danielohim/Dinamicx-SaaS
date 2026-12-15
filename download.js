@@ -110,8 +110,8 @@ const cargarArchivoCompartido = async () => {
         }
 
         const data = snap.data();
-        if (!data.downloadUrl) {
-            mostrarError('El archivo asociado a este enlace ya no está disponible.');
+        if (data.isActive === false || !data.downloadUrl) {
+            mostrarError('Este enlace ha sido desactivado o el archivo ya no está disponible.');
             return;
         }
 

@@ -38,7 +38,7 @@ body { background-color: #f9fafb; color: var(--text-dark); }
 .upload-section { margin-bottom: 2.5rem; }
 .upload-card { border: 2px dashed var(--border); border-radius: 16px; padding: 2.5rem; text-align: center; background: var(--white); transition: border-color 0.2s, background-color 0.2s; }
 .upload-card.drag-over { border-color: var(--primary); background: var(--primary-bg); }
-.btn-primary { background: var(--primary); color: var(--white); padding: 12px 28px; border-radius: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: opacity 0.2s; }
+.btn-primary { background: var(--primary); color: var(--white); border: none; padding: 12px 28px; border-radius: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: opacity 0.2s; }
 .btn-primary:hover { opacity: 0.92; }
 .upload-hint { margin-top: 10px; font-size: 0.85rem; color: var(--text-light); }
 .upload-progress-container { display: flex; align-items: center; gap: 12px; max-width: 420px; margin: 14px auto 0; }
@@ -60,7 +60,7 @@ body { background-color: #f9fafb; color: var(--text-dark); }
 .file-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .action-btn, .delete-btn { background: transparent; border: none; cursor: pointer; color: var(--text-light); padding: 6px; border-radius: 8px; font-size: 1.15rem; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; transition: color 0.2s, background-color 0.2s, transform 0.15s; }
 .action-btn:hover, .delete-btn:hover { transform: scale(1.08); }
-.preview-btn:hover, .download-btn:hover, .share-btn:hover { color: var(--primary); background: var(--primary-bg); }
+.preview-btn:hover, .download-btn:hover, .share-btn:hover, .move-btn:hover { color: var(--primary); background: var(--primary-bg); }
 .share-btn.is-shared { color: var(--primary); }
 .file-badge {
     display: inline-block;
@@ -298,6 +298,151 @@ body { background-color: #f9fafb; color: var(--text-dark); }
     padding: 0;
 }
 .shared-empty-hint { font-size: 0.82rem; color: var(--text-light); font-style: italic; }
+
+/* Barra de Carpetas Inteligentes Automáticas */
+.folders-section {
+    margin: 0 0 1.75rem;
+    padding: 16px 18px;
+    border-radius: 16px;
+    background: var(--white);
+    border: 1px solid var(--border);
+}
+
+.folders-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+
+.folders-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--text-dark);
+}
+
+#toggleAutoFolderBtn.active {
+    background: var(--primary-bg);
+    border-color: var(--primary);
+    color: var(--primary);
+}
+
+.folders-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.folder-chip {
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: #f3f4f6;
+    color: var(--text-dark);
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.folder-chip:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: var(--primary-bg);
+}
+
+.folder-chip.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--white);
+    font-weight: 600;
+}
+
+/* Bloque de Código QR en el Modal de Compartir */
+.qr-share-box {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-top: 14px;
+    padding: 12px;
+    border-radius: 12px;
+    background: #f9fafb;
+    border: 1px solid var(--border);
+    flex-wrap: wrap;
+}
+
+.qr-canvas-container {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    border-radius: 10px;
+    background: var(--white);
+    border: 1px solid var(--border);
+}
+
+.qr-canvas-container canvas {
+    display: block;
+    border-radius: 4px;
+}
+
+.qr-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-start;
+}
+
+.qr-caption {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--text-light);
+}
+
+.qr-fallback-text {
+    color: var(--text-dark);
+    font-size: 0.8rem;
+    padding: 12px;
+}
+
+/* Campos dentro del Modal de Reclasificación / Mover Carpeta */
+#moveFolderModal .form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 14px;
+    text-align: left;
+}
+
+#moveFolderModal label {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-dark);
+}
+
+#moveFolderModal select,
+#moveFolderModal input[type="text"] {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #f9fafb;
+    color: var(--text-dark);
+    font-size: 0.9rem;
+    outline: none;
+    transition: border-color 0.2s, background-color 0.2s;
+}
+
+#moveFolderModal select:focus,
+#moveFolderModal input[type="text"]:focus {
+    border-color: var(--primary);
+    background: var(--white);
+}
 
 /* Notificaciones Toast */
 .toast-container {

@@ -22,21 +22,191 @@ import {
 
 const get = (id) => document.getElementById(id);
 
-const MAX_STORAGE_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
-let archivosData = []; // Archivos propios
-let compartidosData = []; // Archivos compartidos conmigo
+const QUOTAS_BY_PLAN = {
+    free: 5 * 1024 * 1024 * 1024,       // 5 GB (MVP Personal Gratis)
+    pro: 100 * 1024 * 1024 * 1024,     // 100 GB
+    business: 500 * 1024 * 1024 * 1024 // 500 GB
+};
+
+let cuotaActualBytes = QUOTAS_BY_PLAN.free;
+let planActual = 'free';
+let autoFolderEnabled = true;
+let customKeywordRules = [];
+
+let archivosData = [];
+let compartidosData = [];
 let vistaActual = 'todos';
+let carpetaSeleccionada = '__ALL__';
 let unsubscribeArchivos = null;
 let unsubscribeCompartidos = null;
 let statusTimeout = null;
 let archivoPendienteEliminar = null;
 let archivoEnCompartirId = null;
+let archivoEnMovimientoId = null;
 let dragCounter = 0;
+let qrLibPromise = null;
 
-// 1. Mapeo de Iconos y Formato de Tamaño / Fecha
+// Carga perezosa de la librería QRCode vía ESM para evitar 404 en script clásico y no bloquear el arranque si falla el CDN
+const obtenerLibreriaQR = async () => {
+    if (window.QRCode && typeof window.QRCode.toCanvas === 'function') {
+        return window.QRCode;
+    }
+    if (!qrLibPromise) {
+        qrLibPromise = import('https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm')
+            .then((mod) => mod?.default || mod)
+            .catch((err) => {
+                qrLibPromise = null;
+                console.warn('No se pudo cargar la librería QRCode:', err);
+                return null;
+            });
+    }
+    return qrLibPromise;
+};
+
+// 1. Utilidades de Formato, Nombres y Carpetas Inteligentes
 const obtenerExtension = (name = '') => {
     const parts = name.split('.');
     return parts.length > 1 ? parts.pop().toLowerCase() : '';
+};
+
+const normalizarTexto = (text = '') => {
+    return text
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9._-]+/g, ' ')
+        .trim();
+};
+
+const sanitizarNombreArchivo = (name = 'archivo') => {
+    return name
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9._-]/g, '_');
+};
+
+const obtenerYearMonth = (timestampOrDate = Date.now()) => {
+    const d = timestampOrDate instanceof Date ? timestampOrDate : new Date(timestampOrDate);
+    if (Number.isNaN(d.getTime())) return 'sin-fecha';
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    return `${year}-${month}`;
+};
+
+const KEYWORD_RULES = [
+    { keywords: ['factura', 'recibo', 'pago', 'invoice', 'comprobante'], folder: 'Finanzas y Recibos' },
+    { keywords: ['presupuesto', 'cotizacion', 'propuesta'], folder: 'Cotizaciones y Propuestas' },
+    { keywords: ['contrato', 'legal', 'acta', 'rif', 'documento'], folder: 'Documentos y Legal' },
+    { keywords: ['arte', 'logo', 'banner', 'diseno', 'mockup', 'flyer'], folder: 'Diseno y Artes' },
+    { keywords: ['entrega', 'cliente', 'final', 'proyecto'], folder: 'Entregas a Clientes' }
+];
+
+const MIME_RULES = [
+    { prefix: 'image/', folder: 'Imagenes' },
+    { prefix: 'video/', folder: 'Videos' },
+    { prefix: 'audio/', folder: 'Audio' },
+    { exact: ['application/pdf'], folder: 'PDFs' },
+    {
+        exact: [
+            'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'text/plain'
+        ],
+        folder: 'Documentos de Texto'
+    },
+    {
+        exact: [
+            'application/vnd.ms-excel',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'text/csv'
+        ],
+        folder: 'Hojas de Calculo'
+    }
+];
+
+const resolverCarpetaInteligente = ({ fileName, mimeType = '', uploadedAt = Date.now() }) => {
+    const ym = obtenerYearMonth(uploadedAt);
+
+    if (!autoFolderEnabled) {
+        return {
+            folderPath: `General/${ym}`,
+            autoAssigned: false,
+            classificationReason: `manual-default:${ym}`
+        };
+    }
+
+    const cleanName = normalizarTexto(fileName);
+    const cleanMime = (mimeType || '').toLowerCase();
+    const ext = obtenerExtension(fileName);
+
+    // 1. Reglas personalizadas del usuario
+    for (const rule of customKeywordRules) {
+        const kw = normalizarTexto(rule?.keyword || '');
+        const target = (rule?.folderPath || '').trim().replace(/^\/+|\/+$/g, '');
+        if (kw && target && cleanName.includes(kw)) {
+            return {
+                folderPath: `${target}/${ym}`,
+                autoAssigned: true,
+                classificationReason: `custom:${kw} + ${ym}`
+            };
+        }
+    }
+
+    // 2. Palabras clave en el nombre del archivo
+    for (const entry of KEYWORD_RULES) {
+        const match = entry.keywords.find((kw) => cleanName.includes(kw));
+        if (match) {
+            return {
+                folderPath: `${entry.folder}/${ym}`,
+                autoAssigned: true,
+                classificationReason: `keyword:${match} + ${ym}`
+            };
+        }
+    }
+
+    // 3. Tipo MIME o extensión
+    for (const item of MIME_RULES) {
+        if (item.prefix && cleanMime.startsWith(item.prefix)) {
+            return {
+                folderPath: `${item.folder}/${ym}`,
+                autoAssigned: true,
+                classificationReason: `mime:${item.prefix} + ${ym}`
+            };
+        }
+        if (item.exact && item.exact.includes(cleanMime)) {
+            return {
+                folderPath: `${item.folder}/${ym}`,
+                autoAssigned: true,
+                classificationReason: `mime:${cleanMime} + ${ym}`
+            };
+        }
+    }
+
+    if (['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)) {
+        return {
+            folderPath: `Comprimidos/${ym}`,
+            autoAssigned: true,
+            classificationReason: `ext:${ext} + ${ym}`
+        };
+    }
+
+    return {
+        folderPath: `Otros Archivos/${ym}`,
+        autoAssigned: true,
+        classificationReason: `fallback:${ext || 'bin'} + ${ym}`
+    };
+};
+
+// Carpeta efectiva para mostrar incluso en archivos subidos antes de tener folderPath
+const obtenerCarpetaEfectiva = (docData) => {
+    if (docData.folderPath && typeof docData.folderPath === 'string') {
+        return docData.folderPath;
+    }
+    return resolverCarpetaInteligente({
+        fileName: docData.name || 'archivo',
+        mimeType: docData.type || '',
+        uploadedAt: docData.date || Date.now()
+    }).folderPath;
 };
 
 const obtenerIcono = (name) => {
@@ -72,6 +242,11 @@ const formatearTamano = (bytes = 0) => {
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 };
 
+const formatearCuotaGB = (bytes) => {
+    const gb = bytes / (1024 * 1024 * 1024);
+    return Number.isInteger(gb) ? `${gb}GB` : `${gb.toFixed(1)}GB`;
+};
+
 const formatearFecha = (timestamp) => {
     if (!timestamp) return '';
     return new Date(timestamp).toLocaleDateString('es-ES', {
@@ -92,7 +267,7 @@ const construirEnlacePublico = (shareId) => {
     return new URL(`download.html?share=${encodeURIComponent(shareId)}`, window.location.href).href;
 };
 
-// 2. Sistema de Notificaciones Toast y Estado Inline
+// 2. Notificaciones Toast y Estado Inline
 const mostrarToast = (mensaje, tipo = 'info', duracionMs = 3500) => {
     const container = get('toastContainer');
     if (!container) return;
@@ -147,7 +322,32 @@ const mostrarEstado = (mensaje, tipo = 'info', autoLimpiarMs = 0) => {
     }
 };
 
-// 3. Modales Personalizados (Confirmación, Vista Previa y Compartir)
+const actualizarIndicadorAlmacenamiento = () => {
+    const total = archivosData.reduce((acc, item) => acc + (item.size || 0), 0);
+    const mb = (total / (1024 * 1024)).toFixed(2);
+    const porcentaje = Math.min((total / cuotaActualBytes) * 100, 100);
+    const labelCuota = formatearCuotaGB(cuotaActualBytes);
+    const labelPlan = planActual === 'pro' ? 'Pro' : planActual === 'business' ? 'Business' : 'Gratis';
+
+    if (get('planBadgeText')) {
+        get('planBadgeText').innerHTML = `Plan: <strong>${labelPlan} (${labelCuota})</strong>`;
+    }
+    if (get('storageText')) {
+        get('storageText').textContent = `${mb}MB de ${labelCuota} usados`;
+    }
+    if (get('progressFill')) {
+        get('progressFill').style.width = `${porcentaje}%`;
+    }
+};
+
+const actualizarBotonAutoCarpeta = () => {
+    const btn = get('toggleAutoFolderBtn');
+    if (!btn) return;
+    btn.textContent = autoFolderEnabled ? 'Auto-carpeta: Activa' : 'Auto-carpeta: Pausada';
+    btn.classList.toggle('active', autoFolderEnabled);
+};
+
+// 3. Modales de Confirmación, Vista Previa, Compartir + QR y Reclasificación
 const abrirModalConfirmacion = (docData) => {
     archivoPendienteEliminar = docData;
     const modal = get('confirmModal');
@@ -202,9 +402,10 @@ const abrirVistaPrevia = (docData) => {
     if (titleEl) titleEl.textContent = docData.name || 'Archivo';
     if (metaEl) {
         const fecha = formatearFecha(docData.date);
-        metaEl.textContent = fecha
-            ? `${formatearTamano(docData.size || 0)} · ${fecha}`
-            : formatearTamano(docData.size || 0);
+        const carpeta = obtenerCarpetaEfectiva(docData);
+        const partes = [formatearTamano(docData.size || 0), carpeta];
+        if (fecha) partes.push(fecha);
+        metaEl.textContent = partes.join(' · ');
     }
 
     if (downloadBtn) {
@@ -223,7 +424,7 @@ const abrirVistaPrevia = (docData) => {
     if (!docData.downloadUrl) {
         bodyEl.appendChild(crearResumenVistaPrevia(
             docData,
-            'Este registro se creó antes de integrar Firebase Storage y no contiene un archivo físico descargable.'
+            'Este registro no contiene un archivo físico descargable.'
         ));
     } else if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg'].includes(ext)) {
         const img = document.createElement('img');
@@ -266,12 +467,49 @@ const cerrarVistaPrevia = () => {
     if (bodyEl) bodyEl.innerHTML = '';
 };
 
-// 4. Modal y Lógica de Compartir (Enlaces Públicos + Colaboradores)
+// Renderizado de QR en el modal de compartir
+const renderQrCode = async (url) => {
+    const qrBox = get('qrShareBox');
+    const container = get('qrCanvasContainer');
+    if (!qrBox || !container) return;
+
+    if (!url) {
+        qrBox.style.display = 'none';
+        container.innerHTML = '';
+        return;
+    }
+
+    qrBox.style.display = 'flex';
+    container.innerHTML = '';
+
+    const qrLib = await obtenerLibreriaQR();
+    if (qrLib && typeof qrLib.toCanvas === 'function') {
+        const canvas = document.createElement('canvas');
+        container.appendChild(canvas);
+        try {
+            await qrLib.toCanvas(canvas, url, {
+                width: 176,
+                margin: 2,
+                errorCorrectionLevel: 'M'
+            });
+            return;
+        } catch (err) {
+            console.warn('Error generando QR con canvas:', err);
+        }
+    }
+
+    // Respaldo si no cargó la librería QR
+    const fallback = document.createElement('span');
+    fallback.className = 'qr-fallback-text';
+    fallback.textContent = 'No se pudo cargar la vista del QR; puedes copiar el enlace arriba.';
+    container.appendChild(fallback);
+};
+
 const obtenerArchivoEnCompartir = () => {
     return archivosData.find((item) => item.id === archivoEnCompartirId) || null;
 };
 
-const renderContenidoModalCompartir = (docData) => {
+const renderContenidoModalCompartir = async (docData) => {
     if (!docData) return;
 
     const fileNameEl = get('shareFileName');
@@ -284,15 +522,18 @@ const renderContenidoModalCompartir = (docData) => {
 
     if (toggleBtn && linkBox && linkInput) {
         if (docData.isPublic && docData.shareId) {
+            const shareUrl = construirEnlacePublico(docData.shareId);
             toggleBtn.textContent = 'Desactivar enlace';
             toggleBtn.classList.add('active');
             linkBox.style.display = 'flex';
-            linkInput.value = construirEnlacePublico(docData.shareId);
+            linkInput.value = shareUrl;
+            await renderQrCode(shareUrl);
         } else {
             toggleBtn.textContent = 'Activar enlace';
             toggleBtn.classList.remove('active');
             linkBox.style.display = 'none';
             linkInput.value = '';
+            await renderQrCode('');
         }
     }
 
@@ -328,14 +569,14 @@ const renderContenidoModalCompartir = (docData) => {
     }
 };
 
-const abrirModalCompartir = (docData) => {
+const abrirModalCompartir = async (docData) => {
     if (!docData.downloadUrl) {
-        mostrarToast('Este registro antiguo no tiene archivo físico en Storage para compartir.', 'error');
+        mostrarToast('Este registro no tiene archivo físico en Storage para compartir.', 'error');
         return;
     }
 
     archivoEnCompartirId = docData.id;
-    renderContenidoModalCompartir(docData);
+    await renderContenidoModalCompartir(docData);
     get('shareEmailInput')?.focus();
     get('shareModal')?.classList.add('open');
 };
@@ -361,7 +602,7 @@ const alternarEnlacePublico = async () => {
                 isPublic: false,
                 shareId: ''
             });
-            mostrarToast('Enlace público desactivado.', 'info');
+            mostrarToast('Enlace público y QR desactivados.', 'info');
         } else {
             const shareId = docData.shareId || generarShareId();
             await setDoc(doc(db, "enlacesPublicos", shareId), {
@@ -372,13 +613,14 @@ const alternarEnlacePublico = async () => {
                 size: docData.size || 0,
                 type: docData.type || 'application/octet-stream',
                 downloadUrl: docData.downloadUrl,
+                isActive: true,
                 createdAt: Date.now()
             });
             await updateDoc(doc(db, "archivos", docData.id), {
                 isPublic: true,
                 shareId
             });
-            mostrarToast('¡Enlace público activado y listo para compartir!', 'success');
+            mostrarToast('¡Enlace público y QR listos para compartir!', 'success');
         }
     } catch (error) {
         console.error("Error cambiando enlace público:", error);
@@ -431,6 +673,69 @@ const quitarUsuarioCompartido = async (fileId, email) => {
     }
 };
 
+// Reclasificar / Mover archivo a otra carpeta en Firestore (sin re-subir)
+const abrirModalMoverCarpeta = (docData) => {
+    archivoEnMovimientoId = docData.id;
+    const modal = get('moveFolderModal');
+    const nameEl = get('moveTargetFileName');
+    const selectEl = get('moveFolderSelect');
+    const customInput = get('moveCustomFolderInput');
+
+    if (nameEl) nameEl.textContent = docData.name;
+    if (customInput) customInput.value = '';
+
+    const carpetasSet = new Set(
+        archivosData.map((item) => obtenerCarpetaEfectiva(item)).filter(Boolean)
+    );
+    const carpetaActual = obtenerCarpetaEfectiva(docData);
+    carpetasSet.add(carpetaActual);
+
+    if (selectEl) {
+        selectEl.innerHTML = '';
+        Array.from(carpetasSet).sort().forEach((path) => {
+            const opt = document.createElement('option');
+            opt.value = path;
+            opt.textContent = path;
+            if (path === carpetaActual) opt.selected = true;
+            selectEl.appendChild(opt);
+        });
+    }
+
+    if (modal) modal.classList.add('open');
+};
+
+const cerrarModalMoverCarpeta = () => {
+    archivoEnMovimientoId = null;
+    get('moveFolderModal')?.classList.remove('open');
+};
+
+const guardarNuevaCarpetaArchivo = async () => {
+    const fileDoc = archivosData.find((item) => item.id === archivoEnMovimientoId);
+    if (!fileDoc) return;
+
+    const customRaw = (get('moveCustomFolderInput')?.value || '').trim().replace(/^\/+|\/+$/g, '');
+    const selectedPath = get('moveFolderSelect')?.value || '';
+    const destino = customRaw || selectedPath;
+
+    if (!destino) {
+        mostrarToast('Selecciona o escribe una carpeta destino.', 'error');
+        return;
+    }
+
+    try {
+        await updateDoc(doc(db, "archivos", fileDoc.id), {
+            folderPath: destino,
+            autoAssigned: false,
+            classificationReason: 'moved-by-user'
+        });
+        cerrarModalMoverCarpeta();
+        mostrarToast(`"${fileDoc.name}" movido a "${destino}".`, 'success');
+    } catch (error) {
+        console.error("Error moviendo archivo de carpeta:", error);
+        mostrarToast('No se pudo mover el archivo de carpeta.', 'error');
+    }
+};
+
 get('closeShareBtn')?.addEventListener('click', cerrarModalCompartir);
 get('togglePublicLinkBtn')?.addEventListener('click', alternarEnlacePublico);
 
@@ -448,6 +753,19 @@ get('copyPublicLinkBtn')?.addEventListener('click', async () => {
     }
 });
 
+get('downloadQrBtn')?.addEventListener('click', () => {
+    const canvas = get('qrCanvasContainer')?.querySelector('canvas');
+    if (!canvas) {
+        mostrarToast('No hay código QR disponible para descargar.', 'error');
+        return;
+    }
+    const link = document.createElement('a');
+    link.download = 'dinamicx-qr.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    mostrarToast('Código QR descargado en PNG.', 'success');
+});
+
 get('shareEmailForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const email = get('shareEmailInput')?.value || '';
@@ -462,28 +780,93 @@ get('confirmDeleteBtn')?.addEventListener('click', () => {
 });
 
 get('closePreviewBtn')?.addEventListener('click', cerrarVistaPrevia);
+get('cancelMoveFolderBtn')?.addEventListener('click', cerrarModalMoverCarpeta);
+get('confirmMoveFolderBtn')?.addEventListener('click', guardarNuevaCarpetaArchivo);
+
+get('toggleAutoFolderBtn')?.addEventListener('click', async () => {
+    autoFolderEnabled = !autoFolderEnabled;
+    actualizarBotonAutoCarpeta();
+    const user = auth.currentUser;
+    if (user) {
+        try {
+            await setDoc(doc(db, "usuarios", user.uid), { autoFolderEnabled }, { merge: true });
+        } catch (_) {}
+    }
+    mostrarToast(
+        autoFolderEnabled
+            ? 'Organización automática en carpetas activada para nuevas subidas.'
+            : 'Organización automática pausada (usará carpeta General/YYYY-MM).',
+        'info'
+    );
+});
 
 get('confirmModal')?.addEventListener('click', (e) => {
     if (e.target === get('confirmModal')) cerrarModalConfirmacion();
 });
-
 get('previewModal')?.addEventListener('click', (e) => {
     if (e.target === get('previewModal')) cerrarVistaPrevia();
 });
-
 get('shareModal')?.addEventListener('click', (e) => {
     if (e.target === get('shareModal')) cerrarModalCompartir();
+});
+get('moveFolderModal')?.addEventListener('click', (e) => {
+    if (e.target === get('moveFolderModal')) cerrarModalMoverCarpeta();
 });
 
 window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+        if (get('moveFolderModal')?.classList.contains('open')) cerrarModalMoverCarpeta();
         if (get('shareModal')?.classList.contains('open')) cerrarModalCompartir();
         if (get('previewModal')?.classList.contains('open')) cerrarVistaPrevia();
         if (get('confirmModal')?.classList.contains('open')) cerrarModalConfirmacion();
     }
 });
 
-// 5. Renderizado seguro (DOM APIs para evitar XSS con nombres de archivo)
+// 4. Barra de Carpetas Automáticas y Renderizado de Archivos
+const renderBarraCarpetas = () => {
+    const section = get('foldersSection');
+    const bar = get('foldersBar');
+    if (!section || !bar) return;
+
+    if (vistaActual === 'compartidos') {
+        section.style.display = 'none';
+        return;
+    }
+
+    section.style.display = 'block';
+    bar.innerHTML = '';
+
+    const conteoPorCarpeta = new Map();
+    archivosData.forEach((item) => {
+        const path = obtenerCarpetaEfectiva(item);
+        conteoPorCarpeta.set(path, (conteoPorCarpeta.get(path) || 0) + 1);
+    });
+
+    if (carpetaSeleccionada !== '__ALL__' && !conteoPorCarpeta.has(carpetaSeleccionada)) {
+        carpetaSeleccionada = '__ALL__';
+    }
+
+    const crearChip = (id, label, count) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `folder-chip${carpetaSeleccionada === id ? ' active' : ''}`;
+        btn.textContent = `${label} (${count})`;
+        btn.addEventListener('click', () => {
+            carpetaSeleccionada = id;
+            renderBarraCarpetas();
+            aplicarFiltros();
+        });
+        return btn;
+    };
+
+    bar.appendChild(crearChip('__ALL__', 'Todas', archivosData.length));
+    Array.from(conteoPorCarpeta.entries())
+        .sort((a, b) => a[0].localeCompare(b[0], 'es'))
+        .forEach(([path, count]) => {
+            bar.appendChild(crearChip(path, path, count));
+        });
+};
+
 const render = (lista, esVistaCompartidos = false) => {
     const container = get('fileContainer');
     if (!container) return;
@@ -494,7 +877,7 @@ const render = (lista, esVistaCompartidos = false) => {
         empty.className = 'empty-state';
         empty.textContent = esVistaCompartidos
             ? 'Aún nadie ha compartido archivos contigo.'
-            : 'No se encontraron archivos en esta categoría.';
+            : 'No se encontraron archivos con los filtros actuales.';
         container.appendChild(empty);
         return;
     }
@@ -524,7 +907,8 @@ const render = (lista, esVistaCompartidos = false) => {
 
         const sizeSpan = document.createElement('span');
         sizeSpan.className = 'file-date';
-        sizeSpan.textContent = formatearTamano(docData.size || 0);
+        const carpeta = obtenerCarpetaEfectiva(docData);
+        sizeSpan.textContent = `${formatearTamano(docData.size || 0)} · ${carpeta}`;
 
         info.appendChild(nameSpan);
         info.appendChild(sizeSpan);
@@ -537,7 +921,7 @@ const render = (lista, esVistaCompartidos = false) => {
         } else if (docData.isPublic || (Array.isArray(docData.sharedWith) && docData.sharedWith.length > 0)) {
             const badge = document.createElement('span');
             badge.className = 'file-badge';
-            badge.textContent = docData.isPublic ? 'Enlace público' : 'Compartido';
+            badge.textContent = docData.isPublic ? 'Enlace público + QR' : 'Compartido';
             info.appendChild(badge);
         }
 
@@ -553,12 +937,20 @@ const render = (lista, esVistaCompartidos = false) => {
         actions.appendChild(previewBtn);
 
         if (!esVistaCompartidos) {
+            const moveBtn = document.createElement('button');
+            moveBtn.type = 'button';
+            moveBtn.className = 'action-btn move-btn';
+            moveBtn.title = 'Mover de carpeta';
+            moveBtn.innerHTML = '<i class="ti ti-folder-symlink"></i>';
+            moveBtn.addEventListener('click', () => abrirModalMoverCarpeta(docData));
+            actions.appendChild(moveBtn);
+
             const estaCompartido = Boolean(docData.isPublic || (Array.isArray(docData.sharedWith) && docData.sharedWith.length));
             const shareBtn = document.createElement('button');
             shareBtn.type = 'button';
             shareBtn.className = `action-btn share-btn${estaCompartido ? ' is-shared' : ''}`;
-            shareBtn.title = 'Compartir archivo';
-            shareBtn.innerHTML = '<i class="ti ti-share"></i>';
+            shareBtn.title = 'Compartir y generar QR';
+            shareBtn.innerHTML = '<i class="ti ti-qrcode"></i>';
             shareBtn.addEventListener('click', () => abrirModalCompartir(docData));
             actions.appendChild(shareBtn);
         }
@@ -576,7 +968,7 @@ const render = (lista, esVistaCompartidos = false) => {
         } else {
             const disabledBtn = document.createElement('span');
             disabledBtn.className = 'action-btn disabled';
-            disabledBtn.title = 'Registro antiguo sin archivo físico en Storage';
+            disabledBtn.title = 'Registro sin archivo físico';
             disabledBtn.innerHTML = '<i class="ti ti-download-off"></i>';
             actions.appendChild(disabledBtn);
         }
@@ -600,7 +992,7 @@ const render = (lista, esVistaCompartidos = false) => {
     container.appendChild(fragment);
 };
 
-// 6. Filtrado combinado (navegación + buscador)
+// 5. Filtrado Combinado (Vista + Carpeta + Buscador)
 const aplicarFiltros = () => {
     const term = (get('searchInput')?.value || '').trim().toLowerCase();
 
@@ -620,14 +1012,22 @@ const aplicarFiltros = () => {
         filtrados = filtrados.filter((f) => (f.date || 0) > ayer);
     }
 
+    if (carpetaSeleccionada !== '__ALL__') {
+        filtrados = filtrados.filter((f) => obtenerCarpetaEfectiva(f) === carpetaSeleccionada);
+    }
+
     if (term) {
-        filtrados = filtrados.filter((f) => (f.name || '').toLowerCase().includes(term));
+        filtrados = filtrados.filter((f) => {
+            const nombre = (f.name || '').toLowerCase();
+            const carpeta = obtenerCarpetaEfectiva(f).toLowerCase();
+            return nombre.includes(term) || carpeta.includes(term);
+        });
     }
 
     render(filtrados, false);
 };
 
-// 7. Eliminación física en Supabase Storage + enlace público + metadatos en Firestore
+// 6. Eliminación Física en Supabase Storage + Enlace Público + Metadatos en Firestore
 const ejecutarEliminacionArchivo = async (docData) => {
     const confirmBtn = get('confirmDeleteBtn');
     const cancelBtn = get('cancelDeleteBtn');
@@ -658,7 +1058,7 @@ const ejecutarEliminacionArchivo = async (docData) => {
     }
 };
 
-// 8. Lógica de Navegación
+// 7. Navegación y Buscador
 const resetActiveNav = () => {
     document.querySelectorAll('.nav-item').forEach((item) => item.classList.remove('active'));
 };
@@ -667,6 +1067,7 @@ get('btnTodos')?.addEventListener('click', () => {
     resetActiveNav();
     get('btnTodos').classList.add('active');
     vistaActual = 'todos';
+    renderBarraCarpetas();
     aplicarFiltros();
 });
 
@@ -674,6 +1075,7 @@ get('btnRecientes')?.addEventListener('click', () => {
     resetActiveNav();
     get('btnRecientes').classList.add('active');
     vistaActual = 'recientes';
+    renderBarraCarpetas();
     aplicarFiltros();
 });
 
@@ -681,15 +1083,15 @@ get('btnCompartidos')?.addEventListener('click', () => {
     resetActiveNav();
     get('btnCompartidos').classList.add('active');
     vistaActual = 'compartidos';
+    renderBarraCarpetas();
     aplicarFiltros();
 });
 
-// 9. Buscador en tiempo real
 get('searchInput')?.addEventListener('input', () => {
     aplicarFiltros();
 });
 
-// 10. Subida real a Supabase Storage con progreso y control de cuota
+// 8. Subida a Supabase Storage + Carpeta Automática + Control de Cuota (5 GB base)
 const subirArchivo = async (file) => {
     if (!file || !auth.currentUser) return;
 
@@ -701,19 +1103,22 @@ const subirArchivo = async (file) => {
     }
 
     const totalUsado = archivosData.reduce((acc, item) => acc + (item.size || 0), 0);
-    if (totalUsado + file.size > MAX_STORAGE_BYTES) {
-        const msg = "Has superado el límite de almacenamiento de tu plan.";
+    if (totalUsado + file.size > cuotaActualBytes) {
+        const msg = `Has superado el límite de almacenamiento de tu plan (${formatearCuotaGB(cuotaActualBytes)}).`;
         mostrarEstado(msg, 'error', 4500);
         mostrarToast(msg, 'error');
         return;
     }
 
     const user = auth.currentUser;
-    const safeName = file.name
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-zA-Z0-9._-]/g, '_');
-    const storagePath = `usuarios/${user.uid}/${Date.now()}_${safeName}`;
+    const nowMs = Date.now();
+    const safeName = sanitizarNombreArchivo(file.name);
+    const carpetaAuto = resolverCarpetaInteligente({
+        fileName: file.name,
+        mimeType: file.type,
+        uploadedAt: nowMs
+    });
+    const storagePath = `usuarios/${user.uid}/${nowMs}_${safeName}`;
 
     const progressContainer = get('uploadProgressContainer');
     const progressFill = get('uploadProgressFill');
@@ -746,16 +1151,19 @@ const subirArchivo = async (file) => {
             type: file.type || 'application/octet-stream',
             userId: user.uid,
             ownerEmail: (user.email || '').toLowerCase(),
-            date: Date.now(),
+            date: nowMs,
             storagePath: uploadResult.storagePath,
             downloadUrl: uploadResult.downloadUrl,
+            folderPath: carpetaAuto.folderPath,
+            autoAssigned: carpetaAuto.autoAssigned,
+            classificationReason: carpetaAuto.classificationReason,
             isPublic: false,
             sharedWith: []
         });
 
         if (progressContainer) progressContainer.style.display = 'none';
-        mostrarEstado('', 'info');
-        mostrarToast(`¡"${file.name}" subido con éxito!`, 'success');
+        mostrarEstado(`Guardado en "${carpetaAuto.folderPath}"`, 'success', 4500);
+        mostrarToast(`"${file.name}" organizado en "${carpetaAuto.folderPath}".`, 'success');
     } catch (firestoreError) {
         console.error("Error guardando metadatos en Firestore:", firestoreError);
         try {
@@ -776,7 +1184,7 @@ get('fileUpload')?.addEventListener('change', (e) => {
     }
 });
 
-// Soporte de Drag & Drop en tarjeta de subida y overlay global de ventana
+// Soporte Drag & Drop
 const dropZone = get('dropZone');
 const globalOverlay = get('globalDropOverlay');
 
@@ -834,7 +1242,7 @@ window.addEventListener('drop', (e) => {
     }
 });
 
-// 11. Vigilante de Autenticación y Carga Realtime
+// 9. Vigilante de Autenticación y Carga Realtime
 onAuthStateChanged(auth, async (user) => {
     if (unsubscribeArchivos) {
         unsubscribeArchivos();
@@ -847,36 +1255,53 @@ onAuthStateChanged(auth, async (user) => {
 
     if (user) {
         const welcomeEl = get('welcomeMessage');
-        if (welcomeEl) {
-            try {
-                const userSnap = await getDoc(doc(db, "usuarios", user.uid));
-                const nombre = userSnap.exists() ? userSnap.data().nombre : '';
-                if (nombre) {
-                    welcomeEl.textContent = `¡Hola, ${nombre}!`;
-                } else if (user.email) {
-                    welcomeEl.textContent = `¡Hola, ${user.email.split('@')[0]}!`;
+        try {
+            const userSnap = await getDoc(doc(db, "usuarios", user.uid));
+            if (userSnap.exists()) {
+                const perfil = userSnap.data();
+                if (welcomeEl) {
+                    welcomeEl.textContent = perfil.nombre
+                        ? `¡Hola, ${perfil.nombre}!`
+                        : `¡Hola, ${(user.email || '').split('@')[0]}!`;
                 }
-            } catch (err) {
-                console.warn("No se pudo cargar el perfil del usuario:", err);
+                if (typeof perfil.autoFolderEnabled === 'boolean') {
+                    autoFolderEnabled = perfil.autoFolderEnabled;
+                }
+                if (Array.isArray(perfil.customKeywordRules)) {
+                    customKeywordRules = perfil.customKeywordRules;
+                }
+                const planKey = (perfil.plan || 'free').toLowerCase();
+                if (planKey.includes('biz') || planKey.includes('business')) {
+                    planActual = 'business';
+                    cuotaActualBytes = QUOTAS_BY_PLAN.business;
+                } else if (planKey.includes('pro')) {
+                    planActual = 'pro';
+                    cuotaActualBytes = QUOTAS_BY_PLAN.pro;
+                } else {
+                    planActual = 'free';
+                    cuotaActualBytes = QUOTAS_BY_PLAN.free;
+                }
+            } else if (welcomeEl && user.email) {
+                welcomeEl.textContent = `¡Hola, ${user.email.split('@')[0]}!`;
             }
+        } catch (err) {
+            console.warn("No se pudo cargar el perfil del usuario:", err);
         }
+
+        actualizarBotonAutoCarpeta();
+        actualizarIndicadorAlmacenamiento();
 
         const qPropios = query(collection(db, "archivos"), where("userId", "==", user.uid));
         unsubscribeArchivos = onSnapshot(qPropios, (snap) => {
             archivosData = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            renderBarraCarpetas();
             aplicarFiltros();
+            actualizarIndicadorAlmacenamiento();
 
             if (archivoEnCompartirId) {
                 const actualizado = obtenerArchivoEnCompartir();
                 if (actualizado) renderContenidoModalCompartir(actualizado);
             }
-
-            const total = archivosData.reduce((a, b) => a + (b.size || 0), 0);
-            const mb = (total / (1024 * 1024)).toFixed(2);
-            const porcentaje = Math.min((total / MAX_STORAGE_BYTES) * 100, 100);
-
-            if (get('storageText')) get('storageText').textContent = `${mb}MB de 10GB usados`;
-            if (get('progressFill')) get('progressFill').style.width = `${porcentaje}%`;
         });
 
         const emailUsuario = (user.email || '').toLowerCase();

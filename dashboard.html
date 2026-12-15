@@ -38,13 +38,13 @@
         <main class="main-content">
             <header class="header-section">
                 <h1 id="welcomeMessage">¡Hola!</h1>
-                <p>Gestiona tus documentos y archivos de forma segura.</p>
+                <p>Gestiona, organiza automáticamente y comparte tus archivos en Dinamicx.</p>
             </header>
 
             <div class="search-container">
                 <div class="search-box">
                     <i class="ti ti-search"></i>
-                    <input type="text" id="searchInput" placeholder="Buscar archivos por nombre...">
+                    <input type="text" id="searchInput" placeholder="Buscar archivos por nombre o carpeta...">
                 </div>
             </div>
 
@@ -54,7 +54,7 @@
                         <i class="ti ti-cloud-upload"></i> Subir Nuevo Archivo
                     </label>
                     <input type="file" id="fileUpload" style="display: none;">
-                    <p class="upload-hint">o arrastra y suelta tu archivo aquí</p>
+                    <p class="upload-hint">o arrastra y suelta tu archivo aquí · se organizará automáticamente en una carpeta</p>
                     <div id="uploadProgressContainer" class="upload-progress-container" style="display: none;">
                         <div class="upload-progress-bar">
                             <div id="uploadProgressFill" class="upload-progress-fill"></div>
@@ -64,20 +64,30 @@
                     <p id="fileNameDisplay" class="status-msg"></p>
                 </div>
             </div>
-            
-            <div id="fileContainer" class="files-grid">
+
+            <!-- Barra de Carpetas Inteligentes Automáticas -->
+            <section id="foldersSection" class="folders-section" aria-label="Carpetas automáticas">
+                <div class="folders-header">
+                    <span class="folders-label"><i class="ti ti-folders"></i> Carpetas automáticas</span>
+                    <button type="button" id="toggleAutoFolderBtn" class="btn-ghost btn-sm" title="Activar o pausar organización automática">
+                        Auto-carpeta: Activa
+                    </button>
                 </div>
+                <div id="foldersBar" class="folders-bar"></div>
+            </section>
+
+            <div id="fileContainer" class="files-grid"></div>
 
             <div class="storage-container">
                 <div class="storage-card">
                     <div class="storage-header">
                         <h3>Tu Almacenamiento</h3>
-                        <p>Plan: <strong>Gratis (10GB)</strong></p>
+                        <p id="planBadgeText">Plan: <strong>Gratis (5GB)</strong></p>
                     </div>
                     <div class="progress-bar">
                         <div id="progressFill" class="progress-fill"></div>
                     </div>
-                    <span id="storageText" class="storage-detail">0.00MB de 10GB usados</span>
+                    <span id="storageText" class="storage-detail">0.00MB de 5GB usados</span>
                 </div>
             </div>
         </main>
@@ -88,7 +98,7 @@
         <div class="global-drop-box">
             <i class="ti ti-cloud-upload"></i>
             <h3>Suelta tu archivo para subirlo</h3>
-            <p>Se guardará de forma segura en tu nube Dinamicx</p>
+            <p>Se clasificará automáticamente en tu nube inteligente Dinamicx</p>
         </div>
     </div>
 
@@ -130,7 +140,7 @@
         </div>
     </div>
 
-    <!-- Modal de Compartir Archivo -->
+    <!-- Modal de Compartir Archivo + QR -->
     <div id="shareModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
         <div class="modal-card modal-share">
             <div class="modal-preview-header">
@@ -147,8 +157,8 @@
                 <section class="share-section">
                     <div class="share-section-header">
                         <div>
-                            <h4><i class="ti ti-world"></i> Enlace público</h4>
-                            <p>Cualquier persona con el enlace podrá ver y descargar este archivo.</p>
+                            <h4><i class="ti ti-world"></i> Enlace público y código QR</h4>
+                            <p>Activa el enlace para generar el QR y permitir acceso directo desde cualquier dispositivo.</p>
                         </div>
                         <button type="button" id="togglePublicLinkBtn" class="btn-outline-primary">
                             Activar enlace
@@ -160,6 +170,16 @@
                         <button type="button" id="copyPublicLinkBtn" class="btn-primary btn-sm">
                             <i class="ti ti-copy"></i> Copiar
                         </button>
+                    </div>
+
+                    <div id="qrShareBox" class="qr-share-box" style="display: none;">
+                        <div id="qrCanvasContainer" class="qr-canvas-container" aria-label="Código QR de compartición"></div>
+                        <div class="qr-actions">
+                            <p class="qr-caption">Escanea para abrir o descargar el archivo</p>
+                            <button type="button" id="downloadQrBtn" class="btn-outline-primary btn-sm">
+                                <i class="ti ti-qrcode"></i> Descargar QR (PNG)
+                            </button>
+                        </div>
                     </div>
                 </section>
 
@@ -174,6 +194,28 @@
                     </form>
                     <div id="sharedUsersList" class="shared-users-list"></div>
                 </section>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Reclasificación / Mover a Carpeta -->
+    <div id="moveFolderModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="moveFolderTitle">
+        <div class="modal-card modal-confirm">
+            <h3 id="moveFolderTitle">Mover archivo de carpeta</h3>
+            <p class="modal-confirm-desc">
+                Archivo: <strong id="moveTargetFileName"></strong>
+            </p>
+            <div class="form-field">
+                <label for="moveFolderSelect">Carpeta existente</label>
+                <select id="moveFolderSelect"></select>
+            </div>
+            <div class="form-field">
+                <label for="moveCustomFolderInput">O nueva carpeta (ej. Clientes/Proyecto Alfa)</label>
+                <input type="text" id="moveCustomFolderInput" placeholder="Ej. Entregas Clientes/2026-12">
+            </div>
+            <div class="modal-actions">
+                <button type="button" id="cancelMoveFolderBtn" class="btn-ghost">Cancelar</button>
+                <button type="button" id="confirmMoveFolderBtn" class="btn-primary">Guardar carpeta</button>
             </div>
         </div>
     </div>
