@@ -1,6 +1,7 @@
 rules_version = '2';
 
-// Reglas de seguridad de Cloud Firestore para Dinamicx (MVP con cuota base de 5 GB)
+// Reglas de seguridad de Cloud Firestore para Dinamicx
+// Alineadas con config/plans.js (Beta Free: 5 GB cuota, máx. 50 MB por archivo, cohorte de 50 usuarios)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -12,6 +13,16 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isPaidPlan() {
+      return exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.get('planTier', 'free') in ['pro', 'blaze'];
+    }
+
+    function maxFileSizeForUser() {
+      // Free / Beta: 50 MB (52428800 bytes); Pro / Blaze: 5 GB (5368709120 bytes)
+      return isPaidPlan() ? 5368709120 : 52428800;
+    }
+
     function validFileCreate() {
       return request.resource.data.userId == request.auth.uid
         && request.resource.data.name is string
@@ -19,7 +30,7 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 255
         && request.resource.data.size is number
         && request.resource.data.size >= 0
-        && request.resource.data.size <= 5368709120; // Límite de seguridad por archivo en MVP (5 GB)
+        && request.resource.data.size <= maxFileSizeForUser();
     }
 
     function validFileUpdate() {
@@ -28,12 +39,68 @@ service cloud.firestore {
         && request.resource.data.size == resource.data.size;
     }
 
-    // Perfil de usuario: solo lectura y escritura por su propietario
-    match /usuarios/{userId} {
-      allow read, write: if isOwner(userId);
+    function validFreeUserCreation() {
+      let cohortRef = /databases/$(database)/documents/config_sistema/beta_cohort;
+      let cohortExists = exists(cohortRef);
+      return request.resource.data.get('planTier', 'free') == 'free'
+        && request.resource.data.get('quotaBytes', 5368709120) == 5368709120
+        && request.resource.data.get('storageProvider', 'supabase') == 'supabase'
+        && (
+          !cohortExists || (
+            get(cohortRef).data.betaRegistrationOpen == true
+            && get(cohortRef).data.activeFreeUsers < get(cohortRef).data.maxFreeUsers
+            && getAfter(cohortRef).data.activeFreeUsers == get(cohortRef).data.activeFreeUsers + 1
+          )
+        );
     }
 
-    // Metadatos de archivos: propietario con control total; colaboradores con lectura
+    // Control de cohorte gratuita (máximo 50 usuarios beta)
+    match /config_sistema/beta_cohort {
+      allow get: if true;
+      allow list: if false;
+
+      // Primer arranque automático si aún no se creó manualmente en consola
+      allow create: if isSignedIn()
+                    && request.resource.data.maxFreeUsers == 50
+                    && request.resource.data.activeFreeUsers == 1
+                    && request.resource.data.betaRegistrationOpen == true;
+
+      // Solo permite incrementar en +1 por usuario nuevo no existente aún
+      allow update: if isSignedIn()
+                    && resource.data.betaRegistrationOpen == true
+                    && resource.data.activeFreeUsers < resource.data.maxFreeUsers
+                    && request.resource.data.maxFreeUsers == resource.data.maxFreeUsers
+                    && request.resource.data.betaRegistrationOpen == resource.data.betaRegistrationOpen
+                    && request.resource.data.get('freeQuotaBytes', 5368709120) == resource.data.get('freeQuotaBytes', 5368709120)
+                    && request.resource.data.activeFreeUsers == resource.data.activeFreeUsers + 1
+                    && !exists(/databases/$(database)/documents/usuarios/$(request.auth.uid));
+
+      allow delete: if false;
+    }
+
+    // Lista de espera cuando la cohorte beta llega a 50 usuarios
+    match /listaEspera/{entryId} {
+      allow create: if request.resource.data.email is string
+                    && request.resource.data.email.size() > 3
+                    && request.resource.data.email.size() <= 160;
+      allow read, update, delete: if false;
+    }
+
+    // Perfil de usuario: bloquea escalación de plan/cuota/proveedor desde el cliente
+    match /usuarios/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && validFreeUserCreation();
+      allow update: if isOwner(userId)
+                    && request.resource.data.get('planTier', null) == resource.data.get('planTier', null)
+                    && request.resource.data.get('quotaBytes', null) == resource.data.get('quotaBytes', null)
+                    && request.resource.data.get('storageProvider', null) == resource.data.get('storageProvider', null)
+                    && request.resource.data.get('billingStatus', null) == resource.data.get('billingStatus', null)
+                    && request.resource.data.get('cohortTag', null) == resource.data.get('cohortTag', null)
+                    && request.resource.data.get('plan', null) == resource.data.get('plan', null);
+      allow delete: if false;
+    }
+
+    // Metadatos de archivos: propietario con control total; colaboradores con lectura (email normalizado)
     match /archivos/{archivoId} {
       allow create: if isSignedIn() && validFileCreate();
 
@@ -42,7 +109,7 @@ service cloud.firestore {
         (
           resource.data.sharedWith is list &&
           request.auth.token.email != null &&
-          request.auth.token.email in resource.data.sharedWith
+          request.auth.token.email.lower() in resource.data.sharedWith
         )
       );
 
@@ -50,15 +117,26 @@ service cloud.firestore {
       allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
     }
 
-    // Enlaces públicos: lectura puntual por ID exacto, sin listar colección
+    // Enlaces públicos: lectura puntual solo si está activo y no venció; sin listar colección
     match /enlacesPublicos/{shareId} {
-      allow get: if true;
+      allow get: if (
+        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
+        (
+          resource.data.get('isActive', true) == true &&
+          (
+            !('expiresAt' in resource.data) ||
+            resource.data.expiresAt == null ||
+            request.time.toMillis() < resource.data.expiresAt
+          )
+        )
+      );
       allow list: if false;
 
       allow create: if isSignedIn()
                     && request.resource.data.ownerId == request.auth.uid
                     && request.resource.data.name is string
-                    && request.resource.data.name.size() > 0;
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.get('isActive', true) == true;
 
       allow update, delete: if isSignedIn()
                             && resource.data.ownerId == request.auth.uid;

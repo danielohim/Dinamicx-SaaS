@@ -3,26 +3,35 @@
 **Dinamicx** es una plataforma de almacenamiento en la nube diseñada para ofrecer una gestión documental inteligente, segura y altamente visual. Este proyecto forma parte de mi camino hacia la certificación **CAPM**, aplicando metodologías de gestión profesional en el desarrollo de software.
 
 ## 🛠️ Stack Tecnológico
-- **Frontend:** HTML5, CSS3 (Variables y Flexbox), JavaScript ES6+.
-- **Backend y Almacenamiento:** Firebase (Authentication y Cloud Firestore en Plan Spark) + Supabase Storage (almacenamiento físico de archivos para el MVP).
-- **Seguridad:** Reglas de seguridad personalizadas en Firestore (`firestore.rules`) y políticas de almacenamiento en Supabase (`supabase-storage-policies.sql`).
-- **Iconografía:** Tabler Icons.
+- **Frontend:** HTML5, CSS3 (Variables, Flexbox y Grid responsivo), JavaScript ES6+ modular.
+- **Autenticación y Base de Datos:** Firebase Authentication (con verificación obligatoria de correo) y Cloud Firestore (Plan Spark).
+- **Almacenamiento Desacoplado (`services/storage-provider.js`):**
+  - **Beta Free:** Supabase Storage (bucket `dinamicx-files`, hasta 50 MB por archivo).
+  - **Pro / Business (Blaze):** Adaptador preparado para Cloudflare R2 (`storageProvider: 'r2'`).
+- **Configuración Centralizada:** `config/plans.js` (planes, cuotas, umbrales de alerta 80% / bloqueo 95% y cohorte beta de 50 usuarios).
+- **Seguridad:** `firestore.rules` (bloqueo de escalación de plan/cuota, control atómico de cohorte `config_sistema/beta_cohort`, correos normalizados en `sharedWith`, `isActive`/`expiresAt` en enlaces públicos) y `supabase-storage-policies.sql`.
+- **Iconografía y QR:** Tabler Icons y `qrcode` (ESM).
 
 ## 📌 Características Principales
-- **Autenticación:** Sistema de acceso seguro para usuarios.
-- **Dashboard Dinámico:** Interfaz que reacciona en tiempo real a la base de datos.
-- **Seguridad Robusta:** Los datos están blindados; cada usuario solo accede a su propia información.
-- **Organización Inteligente:** Visualización de metadatos (nombre, peso, fecha).
+- **Verificación de Correo Obligatoria:** Al registrarse se envía enlace de confirmación y se bloquea el acceso al dashboard hasta verificar.
+- **Control de Cohorte Beta (50 usuarios):** Transacción atómica en `config_sistema/beta_cohort` + estado de lista de espera (`listaEspera`) al alcanzar 50 registros gratuitos.
+- **Carpetas Inteligentes Automáticas:** Clasificación por reglas personalizadas, palabras clave, tipo MIME, extensión y `YYYY-MM`, con reclasificación manual.
+- **Alerta y Bloqueo de Capacidad:** Aviso preventivo al 80% y bloqueo total de transferencias al 95% (más límite por archivo según plan).
+- **Compartición Segura:** Enlaces públicos revocables (`download.html`), código QR descargable en PNG y compartición privada por correo.
 
 ## 📈 Estado del Proyecto
-Actualmente en fase de **MVP (Producto Mínimo Viable)**. 
-- [x] Maquetación de Dashboard.
-- [x] Conexión con Firebase.
-- [x] Blindaje de reglas de seguridad en Firestore.
-- [x] Integración con Supabase Storage (Subida con progreso, descarga y eliminación física sin tarjeta de crédito).
-- [x] UX Premium (Drag & Drop global, modales personalizados, toasts y vista previa rápida).
-- [x] Enlaces públicos de compartición (`download.html`) y sección de Compartidos.
-- [x] Control de cuota y archivos de reglas de seguridad (`firestore.rules` y `supabase-storage-policies.sql`).
+- [x] Maquetación responsiva (Landing, Dashboard y Descarga Pública).
+- [x] Verificación de correo electrónico en registro, login y dashboard.
+- [x] Control de cohorte gratuita (máx. 50 usuarios) con respaldo en `firestore.rules`.
+- [x] Capa de almacenamiento desacoplada (`supabase` / `r2`) y control preventivo de capacidad.
+- [x] Carpetas inteligentes, vista previa, compartición privada y enlaces públicos con QR.
+
+## ✅ Verificación Post-Deploy
+1. **Firebase Console → Firestore → Reglas:** Publicar `firestore.rules` actualizadas.
+2. **Firebase Console → Firestore → Datos:** Verificar (o dejar crear al primer registro) el documento `config_sistema/beta_cohort` con `maxFreeUsers: 50`, `betaRegistrationOpen: true` y `freeQuotaBytes: 5368709120`.
+3. **Firebase Console → Authentication → Settings → Authorized domains:** Confirmar dominio de GitHub Pages (`danielohim.github.io`) y `Correo electrónico/contraseña` habilitado.
+4. **Supabase → Storage & SQL Editor:** Confirmar bucket `dinamicx-files` público y las 3 políticas de `supabase-storage-policies.sql`.
+5. **Prueba en navegador (recarga `Ctrl + F5`):** Verificar en consola de DevTools que no haya errores 404/CORS y probar el checklist completo.
 
 ---
 *Desarrollado por [Eleazar Daniel Robles] - Enfoque en Gestión de Proyectos (CAPM).*

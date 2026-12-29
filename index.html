@@ -21,9 +21,9 @@
     <header class="hero">
         <div class="hero-content">
             <h1>Tu nube personal,<br><span class="highlight">más segura que nunca.</span></h1>
-            <p>Obtén <strong>10GB de almacenamiento gratuito</strong> con cifrado de extremo a extremo. Renta el espacio que necesites, sin contratos complicados.</p>
+            <p>Obtén <strong>5GB de almacenamiento gratuito</strong> con cifrado de extremo a extremo. Renta el espacio que necesites, sin contratos complicados.</p>
             <div class="hero-btns">
-                <button class="btn-cta-large" id="openRegisterHero">Empieza ahora (10GB Gratis)</button>
+                <button class="btn-cta-large" id="openRegisterHero">Empieza ahora (5GB Gratis)</button>
                 <a href="#pricing" class="btn-secondary">Ver Planes Pro</a>
             </div>
         </div>
@@ -65,7 +65,7 @@
                 <h3>Personal</h3>
                 <p class="plan-price">$0 <span>/ mes</span></p>
                 <ul class="plan-list">
-                    <li>10 GB de almacenamiento en la nube</li>
+                    <li>5 GB de almacenamiento en la nube</li>
                     <li>Enlaces públicos revocables</li>
                     <li>Vista previa de imágenes, PDF y multimedia</li>
                     <li>Compartición privada por correo</li>
@@ -78,12 +78,25 @@
                 <h3>Dinamicx Pro</h3>
                 <p class="plan-price">$4.99 <span>/ mes</span></p>
                 <ul class="plan-list">
-                    <li>200 GB de almacenamiento expandible</li>
-                    <li>Enlaces con contraseña y expiración</li>
-                    <li>Historial de versiones de archivos</li>
+                    <li>200 GB de almacenamiento en la nube</li>
+                    <li>Archivos individuales de hasta 2 GB</li>
+                    <li>Enlaces con expiración y analíticas</li>
                     <li>Soporte prioritario</li>
                 </ul>
                 <button type="button" class="btn-secondary open-register-trigger">Probar MVP Gratis</button>
+            </article>
+
+            <article class="pricing-card">
+                <span class="plan-tag">Escalamiento</span>
+                <h3>Business / Blaze</h3>
+                <p class="plan-price">$14.99 <span>/ mes</span></p>
+                <ul class="plan-list">
+                    <li>500 GB+ de almacenamiento escalable</li>
+                    <li>Archivos de hasta 5 GB</li>
+                    <li>Enrutamiento dedicado R2 / Multi-región</li>
+                    <li>Control de equipos y SLA</li>
+                </ul>
+                <button type="button" class="btn-secondary open-register-trigger">Solicitar Acceso</button>
             </article>
         </div>
     </section>
@@ -98,7 +111,15 @@
             
             <h2 id="modalTitle">Iniciar Sesión</h2>
 
+            <div id="betaCohortBanner" class="cohort-banner" style="display: none;"></div>
             <div id="authErrorBox" class="auth-error-box" role="alert" style="display: none;"></div>
+            <div id="authSuccessBox" class="auth-success-box" role="status" style="display: none;"></div>
+            <button type="button" id="resendVerifyBtn" class="btn-resend-verify" style="display: none;">
+                Reenviar correo de verificación
+            </button>
+            <button type="button" id="joinWaitlistBtn" class="btn-waitlist" style="display: none;">
+                Unirme a la lista de espera
+            </button>
             
             <form id="loginForm">
                 <div id="nameField" class="form-field" style="display: none;">

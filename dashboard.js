@@ -1,9 +1,17 @@
 import { auth, db } from './firebase-config.js';
 import {
-    subirArchivoSupabase,
-    eliminarArchivoSupabase,
-    isSupabaseConfigured
-} from './supabase-config.js';
+    PLANS,
+    CAPACITY_THRESHOLDS,
+    resolvePlan,
+    formatBytes,
+    formatQuotaLabel
+} from './config/plans.js';
+import {
+    uploadToStorageProvider,
+    deleteFromStorageProvider,
+    isStorageProviderConfigured,
+    STORAGE_PROVIDERS
+} from './services/storage-provider.js';
 import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-auth.js";
 import {
     doc,
@@ -22,16 +30,14 @@ import {
 
 const get = (id) => document.getElementById(id);
 
-const QUOTAS_BY_PLAN = {
-    free: 5 * 1024 * 1024 * 1024,       // 5 GB (MVP Personal Gratis)
-    pro: 100 * 1024 * 1024 * 1024,     // 100 GB
-    business: 500 * 1024 * 1024 * 1024 // 500 GB
-};
-
-let cuotaActualBytes = QUOTAS_BY_PLAN.free;
-let planActual = 'free';
+let planInfoActual = { ...PLANS.free };
+let cuotaActualBytes = PLANS.free.quotaBytes;
+let maxFileSizeBytesActual = PLANS.free.maxFileSizeBytes;
+let storageProviderActual = PLANS.free.storageProvider;
+let planActual = PLANS.free.tier;
 let autoFolderEnabled = true;
 let customKeywordRules = [];
+let estaBloqueadoPorCapacidad = false;
 
 let archivosData = [];
 let compartidosData = [];
@@ -139,7 +145,6 @@ const resolverCarpetaInteligente = ({ fileName, mimeType = '', uploadedAt = Date
     const cleanMime = (mimeType || '').toLowerCase();
     const ext = obtenerExtension(fileName);
 
-    // 1. Reglas personalizadas del usuario
     for (const rule of customKeywordRules) {
         const kw = normalizarTexto(rule?.keyword || '');
         const target = (rule?.folderPath || '').trim().replace(/^\/+|\/+$/g, '');
@@ -152,7 +157,6 @@ const resolverCarpetaInteligente = ({ fileName, mimeType = '', uploadedAt = Date
         }
     }
 
-    // 2. Palabras clave en el nombre del archivo
     for (const entry of KEYWORD_RULES) {
         const match = entry.keywords.find((kw) => cleanName.includes(kw));
         if (match) {
@@ -164,7 +168,6 @@ const resolverCarpetaInteligente = ({ fileName, mimeType = '', uploadedAt = Date
         }
     }
 
-    // 3. Tipo MIME o extensión
     for (const item of MIME_RULES) {
         if (item.prefix && cleanMime.startsWith(item.prefix)) {
             return {
@@ -197,7 +200,6 @@ const resolverCarpetaInteligente = ({ fileName, mimeType = '', uploadedAt = Date
     };
 };
 
-// Carpeta efectiva para mostrar incluso en archivos subidos antes de tener folderPath
 const obtenerCarpetaEfectiva = (docData) => {
     if (docData.folderPath && typeof docData.folderPath === 'string') {
         return docData.folderPath;
@@ -235,18 +237,6 @@ const obtenerIcono = (name) => {
     return map[ext] || 'ti-file';
 };
 
-const formatearTamano = (bytes = 0) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-};
-
-const formatearCuotaGB = (bytes) => {
-    const gb = bytes / (1024 * 1024 * 1024);
-    return Number.isInteger(gb) ? `${gb}GB` : `${gb.toFixed(1)}GB`;
-};
-
 const formatearFecha = (timestamp) => {
     if (!timestamp) return '';
     return new Date(timestamp).toLocaleDateString('es-ES', {
@@ -267,7 +257,11 @@ const construirEnlacePublico = (shareId) => {
     return new URL(`download.html?share=${encodeURIComponent(shareId)}`, window.location.href).href;
 };
 
-// 2. Notificaciones Toast y Estado Inline
+const obtenerLimiteOperativoBytes = () => {
+    return Math.floor(cuotaActualBytes * CAPACITY_THRESHOLDS.BLOCK_RATIO);
+};
+
+// 2. Notificaciones Toast, Estado Inline, Capacidad y Métricas
 const mostrarToast = (mensaje, tipo = 'info', duracionMs = 3500) => {
     const container = get('toastContainer');
     if (!container) return;
@@ -322,22 +316,116 @@ const mostrarEstado = (mensaje, tipo = 'info', autoLimpiarMs = 0) => {
     }
 };
 
+const abrirModalCapacidad = (titulo, descripcion) => {
+    const modal = get('capacityModal');
+    const titleEl = get('capacityModalTitle');
+    const descEl = get('capacityModalDesc');
+    const upgradeLink = get('capacityUpgradeLink');
+
+    if (titleEl) titleEl.textContent = titulo;
+    if (descEl) descEl.textContent = descripcion;
+    if (upgradeLink) {
+        upgradeLink.style.display = planActual === 'free' ? 'inline-flex' : 'none';
+    }
+    if (modal) modal.classList.add('open');
+};
+
+const cerrarModalCapacidad = () => {
+    get('capacityModal')?.classList.remove('open');
+};
+
+const actualizarMetricasRapidas = (totalBytes, porcentajeReal) => {
+    if (get('metricUsedPct')) {
+        get('metricUsedPct').textContent = `Cuota: ${porcentajeReal.toFixed(1)}%`;
+    }
+    if (get('metricMaxFile')) {
+        get('metricMaxFile').textContent = `Máx/archivo: ${formatQuotaLabel(maxFileSizeBytesActual)}`;
+    }
+    if (get('metricAutoFolder')) {
+        get('metricAutoFolder').textContent = `Auto-carpeta: ${autoFolderEnabled ? 'Activa' : 'Pausada'}`;
+    }
+    if (get('metricProvider')) {
+        get('metricProvider').textContent = `Storage: ${storageProviderActual}`;
+    }
+    if (get('uploadHintText')) {
+        get('uploadHintText').textContent = estaBloqueadoPorCapacidad
+            ? 'Transferencia bloqueada: elimina archivos antiguos o actualiza tu plan para liberar espacio.'
+            : `o arrastra y suelta tu archivo aquí · máx. ${formatQuotaLabel(maxFileSizeBytesActual)} por archivo · organización automática`;
+    }
+    if (get('upgradeNoticeBox')) {
+        get('upgradeNoticeBox').style.display = planActual === 'free' ? 'flex' : 'none';
+    }
+};
+
 const actualizarIndicadorAlmacenamiento = () => {
     const total = archivosData.reduce((acc, item) => acc + (item.size || 0), 0);
-    const mb = (total / (1024 * 1024)).toFixed(2);
-    const porcentaje = Math.min((total / cuotaActualBytes) * 100, 100);
-    const labelCuota = formatearCuotaGB(cuotaActualBytes);
-    const labelPlan = planActual === 'pro' ? 'Pro' : planActual === 'business' ? 'Business' : 'Gratis';
+    const ratio = cuotaActualBytes > 0 ? total / cuotaActualBytes : 0;
+    const porcentajeReal = Math.min(ratio * 100, 100);
+    const labelCuota = formatQuotaLabel(cuotaActualBytes);
+    const labelPlan = planActual === 'pro' ? 'Pro' : planActual === 'blaze' ? 'Business' : 'Gratis';
+
+    estaBloqueadoPorCapacidad = ratio >= CAPACITY_THRESHOLDS.BLOCK_RATIO;
 
     if (get('planBadgeText')) {
         get('planBadgeText').innerHTML = `Plan: <strong>${labelPlan} (${labelCuota})</strong>`;
     }
     if (get('storageText')) {
-        get('storageText').textContent = `${mb}MB de ${labelCuota} usados`;
+        get('storageText').textContent = `${formatBytes(total)} de ${labelCuota} usados (${porcentajeReal.toFixed(1)}%)`;
     }
-    if (get('progressFill')) {
-        get('progressFill').style.width = `${porcentaje}%`;
+
+    const fillEl = get('progressFill');
+    if (fillEl) {
+        fillEl.style.width = `${porcentajeReal}%`;
+        fillEl.classList.remove('warning', 'danger');
+        if (estaBloqueadoPorCapacidad) {
+            fillEl.classList.add('danger');
+        } else if (ratio >= CAPACITY_THRESHOLDS.WARN_RATIO) {
+            fillEl.classList.add('warning');
+        }
     }
+
+    // Alerta preventiva (80%) y bloqueo total de transferencia (95%)
+    const alertBanner = get('capacityAlertBanner');
+    if (alertBanner) {
+        alertBanner.classList.remove('warning', 'danger');
+        if (estaBloqueadoPorCapacidad) {
+            alertBanner.style.display = 'flex';
+            alertBanner.classList.add('danger');
+            alertBanner.innerHTML = '';
+            const icon = document.createElement('i');
+            icon.className = 'ti ti-lock';
+            const msg = document.createElement('span');
+            msg.textContent =
+                `Capacidad alcanzada (${porcentajeReal.toFixed(1)}% usado): las subidas están bloqueadas al 95% de seguridad para evitar cubrir el 100% del espacio. Elimina archivos o pasa a Pro / Business.`;
+            alertBanner.appendChild(icon);
+            alertBanner.appendChild(msg);
+        } else if (ratio >= CAPACITY_THRESHOLDS.WARN_RATIO) {
+            const restanteSeguro = Math.max(0, obtenerLimiteOperativoBytes() - total);
+            alertBanner.style.display = 'flex';
+            alertBanner.classList.add('warning');
+            alertBanner.innerHTML = '';
+            const icon = document.createElement('i');
+            icon.className = 'ti ti-alert-triangle';
+            const msg = document.createElement('span');
+            msg.textContent =
+                `Alerta de capacidad: estás al ${porcentajeReal.toFixed(1)}% de tu cuota (quedan ${formatBytes(restanteSeguro)} antes del bloqueo preventivo).`;
+            alertBanner.appendChild(icon);
+            alertBanner.appendChild(msg);
+        } else {
+            alertBanner.style.display = 'none';
+            alertBanner.textContent = '';
+        }
+    }
+
+    // Bloqueo físico en controles de subida
+    const fileInput = get('fileUpload');
+    const uploadLabel = get('uploadBtnLabel');
+    const dropCard = get('dropZone');
+    if (fileInput) fileInput.disabled = estaBloqueadoPorCapacidad;
+    if (uploadLabel) uploadLabel.classList.toggle('disabled', estaBloqueadoPorCapacidad);
+    if (dropCard) dropCard.classList.toggle('upload-locked', estaBloqueadoPorCapacidad);
+
+    actualizarMetricasRapidas(total, porcentajeReal);
 };
 
 const actualizarBotonAutoCarpeta = () => {
@@ -403,7 +491,7 @@ const abrirVistaPrevia = (docData) => {
     if (metaEl) {
         const fecha = formatearFecha(docData.date);
         const carpeta = obtenerCarpetaEfectiva(docData);
-        const partes = [formatearTamano(docData.size || 0), carpeta];
+        const partes = [formatBytes(docData.size || 0), carpeta];
         if (fecha) partes.push(fecha);
         metaEl.textContent = partes.join(' · ');
     }
@@ -467,7 +555,6 @@ const cerrarVistaPrevia = () => {
     if (bodyEl) bodyEl.innerHTML = '';
 };
 
-// Renderizado de QR en el modal de compartir
 const renderQrCode = async (url) => {
     const qrBox = get('qrShareBox');
     const container = get('qrCanvasContainer');
@@ -498,7 +585,6 @@ const renderQrCode = async (url) => {
         }
     }
 
-    // Respaldo si no cargó la librería QR
     const fallback = document.createElement('span');
     fallback.className = 'qr-fallback-text';
     fallback.textContent = 'No se pudo cargar la vista del QR; puedes copiar el enlace arriba.';
@@ -518,7 +604,7 @@ const renderContenidoModalCompartir = async (docData) => {
     const linkInput = get('publicLinkInput');
     const usersList = get('sharedUsersList');
 
-    if (fileNameEl) fileNameEl.textContent = `${docData.name} (${formatearTamano(docData.size || 0)})`;
+    if (fileNameEl) fileNameEl.textContent = `${docData.name} (${formatBytes(docData.size || 0)})`;
 
     if (toggleBtn && linkBox && linkInput) {
         if (docData.isPublic && docData.shareId) {
@@ -571,7 +657,7 @@ const renderContenidoModalCompartir = async (docData) => {
 
 const abrirModalCompartir = async (docData) => {
     if (!docData.downloadUrl) {
-        mostrarToast('Este registro no tiene archivo físico en Storage para compartir.', 'error');
+        mostrarToast('Este registro no tiene archivo físico para compartir.', 'error');
         return;
     }
 
@@ -597,10 +683,17 @@ const alternarEnlacePublico = async () => {
 
     try {
         if (docData.isPublic && docData.shareId) {
-            await deleteDoc(doc(db, "enlacesPublicos", docData.shareId));
+            // Marcamos explícitamente isActive: false en enlacesPublicos para revocar acceso inmediato
+            try {
+                await updateDoc(doc(db, "enlacesPublicos", docData.shareId), {
+                    isActive: false,
+                    updatedAt: Date.now()
+                });
+            } catch (linkErr) {
+                if (linkErr?.code !== 'not-found') throw linkErr;
+            }
             await updateDoc(doc(db, "archivos", docData.id), {
-                isPublic: false,
-                shareId: ''
+                isPublic: false
             });
             mostrarToast('Enlace público y QR desactivados.', 'info');
         } else {
@@ -614,6 +707,7 @@ const alternarEnlacePublico = async () => {
                 type: docData.type || 'application/octet-stream',
                 downloadUrl: docData.downloadUrl,
                 isActive: true,
+                expiresAt: null,
                 createdAt: Date.now()
             });
             await updateDoc(doc(db, "archivos", docData.id), {
@@ -673,7 +767,6 @@ const quitarUsuarioCompartido = async (fileId, email) => {
     }
 };
 
-// Reclasificar / Mover archivo a otra carpeta en Firestore (sin re-subir)
 const abrirModalMoverCarpeta = (docData) => {
     archivoEnMovimientoId = docData.id;
     const modal = get('moveFolderModal');
@@ -782,10 +875,15 @@ get('confirmDeleteBtn')?.addEventListener('click', () => {
 get('closePreviewBtn')?.addEventListener('click', cerrarVistaPrevia);
 get('cancelMoveFolderBtn')?.addEventListener('click', cerrarModalMoverCarpeta);
 get('confirmMoveFolderBtn')?.addEventListener('click', guardarNuevaCarpetaArchivo);
+get('closeCapacityModalBtn')?.addEventListener('click', cerrarModalCapacidad);
 
 get('toggleAutoFolderBtn')?.addEventListener('click', async () => {
     autoFolderEnabled = !autoFolderEnabled;
     actualizarBotonAutoCarpeta();
+    const total = archivosData.reduce((acc, item) => acc + (item.size || 0), 0);
+    const pct = cuotaActualBytes > 0 ? Math.min((total / cuotaActualBytes) * 100, 100) : 0;
+    actualizarMetricasRapidas(total, pct);
+
     const user = auth.currentUser;
     if (user) {
         try {
@@ -812,9 +910,13 @@ get('shareModal')?.addEventListener('click', (e) => {
 get('moveFolderModal')?.addEventListener('click', (e) => {
     if (e.target === get('moveFolderModal')) cerrarModalMoverCarpeta();
 });
+get('capacityModal')?.addEventListener('click', (e) => {
+    if (e.target === get('capacityModal')) cerrarModalCapacidad();
+});
 
 window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+        if (get('capacityModal')?.classList.contains('open')) cerrarModalCapacidad();
         if (get('moveFolderModal')?.classList.contains('open')) cerrarModalMoverCarpeta();
         if (get('shareModal')?.classList.contains('open')) cerrarModalCompartir();
         if (get('previewModal')?.classList.contains('open')) cerrarVistaPrevia();
@@ -823,6 +925,14 @@ window.addEventListener('keydown', (e) => {
 });
 
 // 4. Barra de Carpetas Automáticas y Renderizado de Archivos
+const obtenerBaseArchivosPorVista = () => {
+    if (vistaActual === 'recientes') {
+        const ayer = Date.now() - (24 * 60 * 60 * 1000);
+        return archivosData.filter((f) => (f.date || 0) > ayer);
+    }
+    return archivosData;
+};
+
 const renderBarraCarpetas = () => {
     const section = get('foldersSection');
     const bar = get('foldersBar');
@@ -836,8 +946,9 @@ const renderBarraCarpetas = () => {
     section.style.display = 'block';
     bar.innerHTML = '';
 
+    const baseVista = obtenerBaseArchivosPorVista();
     const conteoPorCarpeta = new Map();
-    archivosData.forEach((item) => {
+    baseVista.forEach((item) => {
         const path = obtenerCarpetaEfectiva(item);
         conteoPorCarpeta.set(path, (conteoPorCarpeta.get(path) || 0) + 1);
     });
@@ -859,7 +970,7 @@ const renderBarraCarpetas = () => {
         return btn;
     };
 
-    bar.appendChild(crearChip('__ALL__', 'Todas', archivosData.length));
+    bar.appendChild(crearChip('__ALL__', 'Todas', baseVista.length));
     Array.from(conteoPorCarpeta.entries())
         .sort((a, b) => a[0].localeCompare(b[0], 'es'))
         .forEach(([path, count]) => {
@@ -908,7 +1019,7 @@ const render = (lista, esVistaCompartidos = false) => {
         const sizeSpan = document.createElement('span');
         sizeSpan.className = 'file-date';
         const carpeta = obtenerCarpetaEfectiva(docData);
-        sizeSpan.textContent = `${formatearTamano(docData.size || 0)} · ${carpeta}`;
+        sizeSpan.textContent = `${formatBytes(docData.size || 0)} · ${carpeta}`;
 
         info.appendChild(nameSpan);
         info.appendChild(sizeSpan);
@@ -1005,12 +1116,7 @@ const aplicarFiltros = () => {
         return;
     }
 
-    let filtrados = [...archivosData].sort((a, b) => (b.date || 0) - (a.date || 0));
-
-    if (vistaActual === 'recientes') {
-        const ayer = Date.now() - (24 * 60 * 60 * 1000);
-        filtrados = filtrados.filter((f) => (f.date || 0) > ayer);
-    }
+    let filtrados = [...obtenerBaseArchivosPorVista()].sort((a, b) => (b.date || 0) - (a.date || 0));
 
     if (carpetaSeleccionada !== '__ALL__') {
         filtrados = filtrados.filter((f) => obtenerCarpetaEfectiva(f) === carpetaSeleccionada);
@@ -1027,7 +1133,7 @@ const aplicarFiltros = () => {
     render(filtrados, false);
 };
 
-// 6. Eliminación Física en Supabase Storage + Enlace Público + Metadatos en Firestore
+// 6. Eliminación Física Segura: Storage -> Enlace Público -> Metadatos Firestore
 const ejecutarEliminacionArchivo = async (docData) => {
     const confirmBtn = get('confirmDeleteBtn');
     const cancelBtn = get('cancelDeleteBtn');
@@ -1037,24 +1143,50 @@ const ejecutarEliminacionArchivo = async (docData) => {
     }
     if (cancelBtn) cancelBtn.disabled = true;
 
+    const erroresParciales = [];
+
     try {
+        // Paso 1: Eliminar archivo físico en el proveedor correspondiente
         if (docData.storagePath) {
-            await eliminarArchivoSupabase(docData.storagePath);
+            const provider = docData.storageProvider || STORAGE_PROVIDERS.SUPABASE;
+            await deleteFromStorageProvider({
+                provider,
+                storagePath: docData.storagePath
+            });
         }
 
+        // Paso 2: Eliminar enlace público si existía
         if (docData.shareId) {
             try {
                 await deleteDoc(doc(db, "enlacesPublicos", docData.shareId));
-            } catch (_) {}
+            } catch (linkErr) {
+                console.warn("Error parcial eliminando enlace público:", linkErr);
+                erroresParciales.push('enlace público');
+            }
         }
 
+        // Paso 3: Eliminar documento de metadatos en Firestore
         await deleteDoc(doc(db, "archivos", docData.id));
-        cerrarModalConfirmacion();
-        mostrarToast(`"${docData.name}" eliminado correctamente.`, 'success');
+
+        if (erroresParciales.length > 0) {
+            mostrarToast(
+                `"${docData.name}" eliminado, con aviso parcial al limpiar: ${erroresParciales.join(', ')}.`,
+                'info',
+                4500
+            );
+        } else {
+            mostrarToast(`"${docData.name}" eliminado correctamente.`, 'success');
+        }
     } catch (error) {
         console.error("Error al eliminar archivo:", error);
+        mostrarToast("No se pudo eliminar el archivo físico. Se conservaron los metadatos para evitar archivos huérfanos.", 'error', 4500);
+    } finally {
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = 'Eliminar';
+        }
+        if (cancelBtn) cancelBtn.disabled = false;
         cerrarModalConfirmacion();
-        mostrarToast("No se pudo eliminar el archivo. Revisa tu configuración de Supabase o conexión.", 'error');
     }
 };
 
@@ -1091,22 +1223,50 @@ get('searchInput')?.addEventListener('input', () => {
     aplicarFiltros();
 });
 
-// 8. Subida a Supabase Storage + Carpeta Automática + Control de Cuota (5 GB base)
+// 8. Subida Desacoplada + Control de Cuota, Bloqueo al 95% y Límite por Archivo
 const subirArchivo = async (file) => {
     if (!file || !auth.currentUser) return;
 
-    if (!isSupabaseConfigured()) {
-        const msg = "Configura tu SUPABASE_URL y SUPABASE_ANON_KEY en supabase-config.js antes de subir archivos.";
+    if (!isStorageProviderConfigured(storageProviderActual)) {
+        const msg = `El proveedor de almacenamiento (${storageProviderActual}) aún no está configurado.`;
         mostrarEstado(msg, 'error', 5000);
         mostrarToast(msg, 'error', 5000);
         return;
     }
 
     const totalUsado = archivosData.reduce((acc, item) => acc + (item.size || 0), 0);
-    if (totalUsado + file.size > cuotaActualBytes) {
-        const msg = `Has superado el límite de almacenamiento de tu plan (${formatearCuotaGB(cuotaActualBytes)}).`;
-        mostrarEstado(msg, 'error', 4500);
-        mostrarToast(msg, 'error');
+    const limiteOperativo = obtenerLimiteOperativoBytes();
+    const restanteSeguro = Math.max(0, limiteOperativo - totalUsado);
+
+    // (a) Bloqueo si la cuenta ya alcanzó o superaría el umbral operativo (95%)
+    if (estaBloqueadoPorCapacidad || totalUsado >= limiteOperativo) {
+        const desc = planActual === 'free'
+            ? `Tu cuenta alcanzó el límite preventivo (${formatBytes(totalUsado)} usados). Las transferencias están bloqueadas para no cubrir el 100% de capacidad. Elimina archivos o actualiza a Dinamicx Pro (200GB) / Business Blaze (500GB).`
+            : `Tu cuenta alcanzó el límite operativo de ${formatQuotaLabel(cuotaActualBytes)}. Libera espacio para volver a subir archivos.`;
+        mostrarEstado('Transferencia bloqueada por límite de capacidad.', 'error', 4500);
+        mostrarToast('Subida bloqueada: capacidad alcanzada.', 'error');
+        abrirModalCapacidad('Capacidad alcanzada — Subida bloqueada', desc);
+        return;
+    }
+
+    if (totalUsado + file.size > limiteOperativo) {
+        const desc = planActual === 'free'
+            ? `"${file.name}" pesa ${formatBytes(file.size)}, pero solo te quedan ${formatBytes(restanteSeguro)} disponibles antes del bloqueo de seguridad. Libera espacio o actualiza a Pro (200GB) / Business Blaze (500GB).`
+            : `"${file.name}" (${formatBytes(file.size)}) supera el espacio disponible (${formatBytes(restanteSeguro)}).`;
+        mostrarEstado('Espacio insuficiente para este archivo.', 'error', 4500);
+        mostrarToast('El archivo excede tu cuota disponible.', 'error');
+        abrirModalCapacidad('Cuota insuficiente para este archivo', desc);
+        return;
+    }
+
+    // (b) Límite máximo por archivo individual (ej. 50 MB en Beta Free)
+    if (file.size > maxFileSizeBytesActual) {
+        const msgMax = planActual === 'free'
+            ? `"${file.name}" (${formatBytes(file.size)}) supera el límite de ${formatQuotaLabel(maxFileSizeBytesActual)} por archivo en la Beta Gratuita. Actualiza a Pro (archivos de hasta 2GB) o Business/Blaze (5GB).`
+            : `"${file.name}" supera el límite máximo por archivo de tu plan (${formatQuotaLabel(maxFileSizeBytesActual)}).`;
+        mostrarEstado(`Archivo supera el máximo de ${formatQuotaLabel(maxFileSizeBytesActual)}.`, 'error', 5000);
+        mostrarToast(`Máximo por archivo: ${formatQuotaLabel(maxFileSizeBytesActual)}.`, 'error');
+        abrirModalCapacidad('Archivo excede el límite del plan', msgMax);
         return;
     }
 
@@ -1131,14 +1291,19 @@ const subirArchivo = async (file) => {
 
     let uploadResult = null;
     try {
-        uploadResult = await subirArchivoSupabase(file, storagePath, (progreso) => {
-            if (progressFill) progressFill.style.width = `${progreso}%`;
-            if (progressPercent) progressPercent.textContent = `${progreso}%`;
+        uploadResult = await uploadToStorageProvider({
+            provider: storageProviderActual,
+            file,
+            storagePath,
+            onProgress: (progreso) => {
+                if (progressFill) progressFill.style.width = `${progreso}%`;
+                if (progressPercent) progressPercent.textContent = `${progreso}%`;
+            }
         });
     } catch (error) {
-        console.error("Error subiendo a Supabase Storage:", error);
+        console.error("Error subiendo archivo:", error);
         if (progressContainer) progressContainer.style.display = 'none';
-        const msg = "Error al subir el archivo a Supabase Storage. Revisa las políticas del bucket.";
+        const msg = "Error al subir el archivo al almacenamiento. Verifica tamaño (máx. 50MB en Beta) y políticas.";
         mostrarEstado(msg, 'error', 5000);
         mostrarToast(msg, 'error');
         return;
@@ -1153,6 +1318,7 @@ const subirArchivo = async (file) => {
             ownerEmail: (user.email || '').toLowerCase(),
             date: nowMs,
             storagePath: uploadResult.storagePath,
+            storageProvider: uploadResult.storageProvider || storageProviderActual,
             downloadUrl: uploadResult.downloadUrl,
             folderPath: carpetaAuto.folderPath,
             autoAssigned: carpetaAuto.autoAssigned,
@@ -1167,10 +1333,13 @@ const subirArchivo = async (file) => {
     } catch (firestoreError) {
         console.error("Error guardando metadatos en Firestore:", firestoreError);
         try {
-            await eliminarArchivoSupabase(uploadResult.storagePath);
+            await deleteFromStorageProvider({
+                provider: uploadResult.storageProvider || storageProviderActual,
+                storagePath: uploadResult.storagePath
+            });
         } catch (_) {}
         if (progressContainer) progressContainer.style.display = 'none';
-        const msg = "Se subió el archivo, pero falló al guardar en Firestore.";
+        const msg = "Se subió el archivo, pero falló al guardar en Firestore (revisa tus reglas o cuota).";
         mostrarEstado(msg, 'error', 4500);
         mostrarToast(msg, 'error');
     }
@@ -1184,13 +1353,14 @@ get('fileUpload')?.addEventListener('change', (e) => {
     }
 });
 
-// Soporte Drag & Drop
+// Soporte Drag & Drop (respetando bloqueo por capacidad)
 const dropZone = get('dropZone');
 const globalOverlay = get('globalDropOverlay');
 
 if (dropZone) {
     ['dragenter', 'dragover'].forEach((eventName) => {
         dropZone.addEventListener(eventName, (e) => {
+            if (estaBloqueadoPorCapacidad) return;
             e.preventDefault();
             e.stopPropagation();
             dropZone.classList.add('drag-over');
@@ -1214,7 +1384,7 @@ if (dropZone) {
 }
 
 window.addEventListener('dragenter', (e) => {
-    if (!e.dataTransfer?.types?.includes('Files')) return;
+    if (!e.dataTransfer?.types?.includes('Files') || estaBloqueadoPorCapacidad) return;
     e.preventDefault();
     dragCounter++;
     if (globalOverlay) globalOverlay.classList.add('active');
@@ -1242,7 +1412,7 @@ window.addEventListener('drop', (e) => {
     }
 });
 
-// 9. Vigilante de Autenticación y Carga Realtime
+// 9. Vigilante de Autenticación (incluye verificación de correo) y Carga Realtime
 onAuthStateChanged(auth, async (user) => {
     if (unsubscribeArchivos) {
         unsubscribeArchivos();
@@ -1254,6 +1424,13 @@ onAuthStateChanged(auth, async (user) => {
     }
 
     if (user) {
+        // Exigir correo verificado también en el panel
+        if (!user.emailVerified) {
+            await signOut(auth);
+            window.location.replace('index.html?verify=pending');
+            return;
+        }
+
         const welcomeEl = get('welcomeMessage');
         try {
             const userSnap = await getDoc(doc(db, "usuarios", user.uid));
@@ -1270,17 +1447,12 @@ onAuthStateChanged(auth, async (user) => {
                 if (Array.isArray(perfil.customKeywordRules)) {
                     customKeywordRules = perfil.customKeywordRules;
                 }
-                const planKey = (perfil.plan || 'free').toLowerCase();
-                if (planKey.includes('biz') || planKey.includes('business')) {
-                    planActual = 'business';
-                    cuotaActualBytes = QUOTAS_BY_PLAN.business;
-                } else if (planKey.includes('pro')) {
-                    planActual = 'pro';
-                    cuotaActualBytes = QUOTAS_BY_PLAN.pro;
-                } else {
-                    planActual = 'free';
-                    cuotaActualBytes = QUOTAS_BY_PLAN.free;
-                }
+
+                planInfoActual = resolvePlan(perfil);
+                planActual = planInfoActual.tier;
+                cuotaActualBytes = planInfoActual.quotaBytes;
+                maxFileSizeBytesActual = planInfoActual.maxFileSizeBytes;
+                storageProviderActual = planInfoActual.storageProvider;
             } else if (welcomeEl && user.email) {
                 welcomeEl.textContent = `¡Hola, ${user.email.split('@')[0]}!`;
             }
@@ -1292,17 +1464,24 @@ onAuthStateChanged(auth, async (user) => {
         actualizarIndicadorAlmacenamiento();
 
         const qPropios = query(collection(db, "archivos"), where("userId", "==", user.uid));
-        unsubscribeArchivos = onSnapshot(qPropios, (snap) => {
-            archivosData = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-            renderBarraCarpetas();
-            aplicarFiltros();
-            actualizarIndicadorAlmacenamiento();
+        unsubscribeArchivos = onSnapshot(
+            qPropios,
+            (snap) => {
+                archivosData = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+                renderBarraCarpetas();
+                aplicarFiltros();
+                actualizarIndicadorAlmacenamiento();
 
-            if (archivoEnCompartirId) {
-                const actualizado = obtenerArchivoEnCompartir();
-                if (actualizado) renderContenidoModalCompartir(actualizado);
+                if (archivoEnCompartirId) {
+                    const actualizado = obtenerArchivoEnCompartir();
+                    if (actualizado) renderContenidoModalCompartir(actualizado);
+                }
+            },
+            (err) => {
+                console.error("Error cargando tus archivos:", err);
+                mostrarToast("No se pudieron cargar tus archivos. Revisa tu conexión o reglas de Firestore.", 'error', 4500);
             }
-        });
+        );
 
         const emailUsuario = (user.email || '').toLowerCase();
         if (emailUsuario) {
@@ -1310,14 +1489,18 @@ onAuthStateChanged(auth, async (user) => {
                 collection(db, "archivos"),
                 where("sharedWith", "array-contains", emailUsuario)
             );
-            unsubscribeCompartidos = onSnapshot(qCompartidos, (snap) => {
-                compartidosData = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-                if (vistaActual === 'compartidos') {
-                    aplicarFiltros();
+            unsubscribeCompartidos = onSnapshot(
+                qCompartidos,
+                (snap) => {
+                    compartidosData = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+                    if (vistaActual === 'compartidos') {
+                        aplicarFiltros();
+                    }
+                },
+                (err) => {
+                    console.warn("Error cargando compartidos:", err);
                 }
-            }, (err) => {
-                console.warn("Error cargando compartidos:", err);
-            });
+            );
         }
     } else {
         window.location.href = 'index.html';

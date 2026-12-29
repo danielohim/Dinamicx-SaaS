@@ -49,12 +49,13 @@
             </div>
 
             <div class="upload-section">
+                <div id="capacityAlertBanner" class="capacity-alert" role="alert" style="display: none;"></div>
                 <div class="upload-card" id="dropZone">
-                    <label for="fileUpload" class="btn-primary">
+                    <label for="fileUpload" id="uploadBtnLabel" class="btn-primary">
                         <i class="ti ti-cloud-upload"></i> Subir Nuevo Archivo
                     </label>
                     <input type="file" id="fileUpload" style="display: none;">
-                    <p class="upload-hint">o arrastra y suelta tu archivo aquí · se organizará automáticamente en una carpeta</p>
+                    <p id="uploadHintText" class="upload-hint">o arrastra y suelta tu archivo aquí · máx. 50MB por archivo en Beta · organización automática</p>
                     <div id="uploadProgressContainer" class="upload-progress-container" style="display: none;">
                         <div class="upload-progress-bar">
                             <div id="uploadProgressFill" class="upload-progress-fill"></div>
@@ -87,7 +88,17 @@
                     <div class="progress-bar">
                         <div id="progressFill" class="progress-fill"></div>
                     </div>
-                    <span id="storageText" class="storage-detail">0.00MB de 5GB usados</span>
+                    <span id="storageText" class="storage-detail">0.00MB de 5GB usados (0%)</span>
+                    <div id="metricsStrip" class="metrics-strip">
+                        <span id="metricUsedPct" class="metric-pill">Cuota: 0%</span>
+                        <span id="metricMaxFile" class="metric-pill">Máx/archivo: 50MB</span>
+                        <span id="metricAutoFolder" class="metric-pill">Auto-carpeta: Activa</span>
+                        <span id="metricProvider" class="metric-pill">Storage: supabase</span>
+                    </div>
+                    <div id="upgradeNoticeBox" class="upgrade-hint-box" style="display: none;">
+                        <span>¿Necesitas más espacio o archivos de hasta 5 GB?</span>
+                        <a href="index.html#pricing" class="upgrade-link">Ver Pro (200GB) y Business/Blaze (500GB)</a>
+                    </div>
                 </div>
             </div>
         </main>
@@ -216,6 +227,21 @@
             <div class="modal-actions">
                 <button type="button" id="cancelMoveFolderBtn" class="btn-ghost">Cancelar</button>
                 <button type="button" id="confirmMoveFolderBtn" class="btn-primary">Guardar carpeta</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Capacidad Alcanzada / Bloqueo de Transferencia -->
+    <div id="capacityModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="capacityModalTitle">
+        <div class="modal-card modal-confirm">
+            <div class="modal-confirm-icon modal-warn-icon">
+                <i class="ti ti-alert-triangle"></i>
+            </div>
+            <h3 id="capacityModalTitle">Transferencia bloqueada</h3>
+            <p id="capacityModalDesc" class="modal-confirm-desc"></p>
+            <div class="modal-actions">
+                <a href="index.html#pricing" id="capacityUpgradeLink" class="btn-primary btn-sm">Ver Planes Pro / Blaze</a>
+                <button type="button" id="closeCapacityModalBtn" class="btn-ghost">Entendido</button>
             </div>
         </div>
     </div>

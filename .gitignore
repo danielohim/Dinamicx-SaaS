@@ -1,0 +1,10 @@
+.vscode/
+*.log
+.env
+.env.*
+*.local
+node_modules/
+.DS_Store
+Thumbs.db
+serviceAccountKey*.json
+supabase-secrets*
