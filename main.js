@@ -25,6 +25,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const loginForm = document.getElementById('loginForm');
     const closeBtn = document.querySelector('.close-modal');
     const toggleAuth = document.getElementById('toggleAuth');
+    const toggleText = document.getElementById('toggleText');
     const authErrorBox = document.getElementById('authErrorBox');
     const authSuccessBox = document.getElementById('authSuccessBox');
     const resendVerifyBtn = document.getElementById('resendVerifyBtn');
@@ -130,7 +131,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    const setAuthMode = (register, preservarMensajes = false) => {
+        const setAuthMode = (register, preservarMensajes = false) => {
         isRegisterMode = register;
         if (!preservarMensajes) {
             limpiarMensajesAuth();
@@ -139,11 +140,17 @@ document.addEventListener('DOMContentLoaded', () => {
             modalTitle.innerText = "Crear Cuenta";
             nameField.style.display = "block";
             submitBtn.innerText = "Registrarse";
+            if (toggleText) {
+                toggleText.innerHTML = '¿Ya tienes cuenta? <a href="#" id="toggleAuth">Inicia sesión</a>';
+            }
             consultarCohorteBeta();
         } else {
             modalTitle.innerText = "Iniciar Sesión";
             nameField.style.display = "none";
             submitBtn.innerText = "Entrar";
+            if (toggleText) {
+                toggleText.innerHTML = '¿No tienes cuenta? <a href="#" id="toggleAuth">Regístrate gratis</a>';
+            }
             actualizarBannerCohorte();
         }
     };
@@ -176,7 +183,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    if (toggleAuth) {
+        if (toggleText) {
+        toggleText.addEventListener('click', (e) => {
+            const link = e.target.closest('#toggleAuth');
+            if (!link) return;
+            e.preventDefault();
+            setAuthMode(!isRegisterMode);
+        });
+    } else if (toggleAuth) {
         toggleAuth.onclick = (e) => {
             e.preventDefault();
             setAuthMode(!isRegisterMode);
